@@ -96,3 +96,62 @@ fn very_wide_directories_support_virtual_position_lookups() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn progress_covers_real_work_and_cancellation_in_all_views() -> io::Result<()> {
+    use diskglint_engine::Phase;
+    let temp = tempfile::tempdir()?;
+    for folder in ["a", "a/nested", "a.b", "z"] {
+        fs::create_dir_all(temp.path().join(folder))?;
+        fs::write(temp.path().join(folder).join("note.Md"), b"abc")?;
+    }
+    let p = Progress::default();
+    let tree = scan(temp.path(), &Options::default(), &p)?;
+    assert_eq!((p.files(), p.folders(), p.bytes()), (4, 5, 12));
+    assert_eq!(p.phase(), Phase::Accounting);
+    assert_eq!(p.stage().fraction(), 1.);
+    assert!(p.location().is_none());
+    let a = tree.find(&tree.root().join("a")).unwrap();
+    let index = Index::with_progress(tree.into(), ROOT, Metric::Logical, &p)?;
+    assert_eq!(p.phase(), Phase::Indexing);
+    assert_eq!(p.stage().completed, 8);
+    for view in [View::Tree, View::Files, View::Folders] {
+        let listing = index.list_with_progress(
+            Query {
+                view,
+                ..Default::default()
+            },
+            &p,
+        )?;
+        assert!(!listing.rows.is_empty());
+        assert_eq!(p.phase(), Phase::Listing);
+        assert_eq!(p.stage().fraction(), 1.);
+    }
+    let zoom = Index::with_progress(index.tree.clone(), a, Metric::Logical, &p)?;
+    assert_eq!(p.stage().total, 3);
+    let matches = zoom.list_with_progress(
+        Query {
+            text: "note".into(),
+            ..Default::default()
+        },
+        &p,
+    )?;
+    assert_eq!(matches.rows.len(), 2);
+    assert_eq!(p.stage().completed, 3);
+    assert!(matches.highlighted(a));
+    p.cancel();
+    assert_eq!(
+        index
+            .list_with_progress(Query::default(), &p)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Interrupted
+    );
+    assert_eq!(
+        Index::with_progress(index.tree.clone(), ROOT, Metric::Logical, &p)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Interrupted
+    );
+    Ok(())
+}

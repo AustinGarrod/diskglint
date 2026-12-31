@@ -4,6 +4,12 @@ Diskglint uses semantic versions. Release tags are prefixed with `v`.
 
 ## Unreleased
 
+- See how many known folders have been checked, then follow the steps that
+  prepare the results. Long paths keep their last components visible.
+- Show scan time alongside the totals even when items were skipped. Longer
+  scans show minutes and hours.
+- Speed up hard-link accounting and map preparation. Automatic scanning
+  can now use up to 12 workers on Windows.
 - Compare capacity, free space and usage in one drive list. Click a row to scan.
 - Copy the current folder path from the navigation bar and reveal a selected
   item in Explorer or Finder from the map.

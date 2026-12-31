@@ -42,7 +42,8 @@ See the [design research](design.md) for product influences.
 1. Resolve the selected root, inspect its identity and compile name and
    root-relative globs. An invalid rule or unreadable root aborts the scan.
 2. A local Rayon pool visits directories. Auto uses available parallelism
-   clamped to 2–8 workers. Explicit preferences include a single worker.
+   clamped to 2–12 workers on Windows and 2–8 elsewhere. Explicit preferences
+   include a single worker.
    Each job checks directory identity and gathers sibling records outside
    the publication lock. It appends those siblings together, then schedules
    children with a shared parent path.
@@ -91,15 +92,22 @@ retains only a small summary of the previous root for comparisons.
 
 [Workers](../src/work.rs) run scans, file pickers, exports, shell actions,
 volume discovery and preference I/O off the UI thread. A channel delivers
-events and requests a repaint. Progress uses relaxed atomic counters and
-a best-effort path sample. Cancelling detaches the active progress handle.
+events and requests a repaint. [Progress](../crates/engine/src/progress.rs)
+publishes the completed visit and newly queued children together. Reading
+has a growing denominator. Each subsequent pass counts its own items.
+Relaxed counters track files and bytes. Per-worker path samples expire
+when a read returns. The UI takes a nonblocking sample of the oldest
+active read. No path lock spans filesystem I/O.
+Cancelling detaches the active progress handle.
 The worker observes cancellation between entries and phases. If an OS call
 returns later, the UI rejects that result by handle identity.
 
 A separate view worker coalesces queued changes. A monotonically increasing
 revision rejects obsolete lists. [Index](../crates/engine/src/analysis.rs)
-prepares child order, descendant IDs and case-folded extensions for a
-folder and a size basis. A query produces row IDs, depths and match masks.
+sorts disjoint batches of whole sibling groups in parallel at the root.
+It reads extensions in arena order and reuses the sibling array for
+parent-first traversal. A zoomed folder has its own descendant IDs.
+A query produces row IDs, depths and match masks.
 Large lists get a reverse position table. Ordinary tree expansion reuses
 the size-sorted index. Sorting the type table has a separate permutation,
 so the treemap stays in place.

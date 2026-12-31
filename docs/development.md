@@ -76,6 +76,14 @@ regular preferences file.
   Check the paths and titles before committing.
 - **Large scan** — The [benchmark instructions](validation.md#repeat-the-benchmark)
   reproduce the disk fixture and ignored interaction stress test.
+- **Live progress** — Run `cargo run --locked --release -p diskglint-engine --example trace_scan -- <folder>`
+  to sample aggregate counts and pass timings without printing names.
+  An optional final integer sets the worker count. Samples can miss short
+  passes. The longest gap includes the sampling interval. Repeat with the
+  same cache conditions when comparing changes.
+  With `DISKGLINT_IMAGES` set to a local output directory, run
+  `cargo test -p diskglint --bin diskglint render_progress -- --ignored`
+  to inspect synthetic active and waiting states at minimum window size.
 
 ## Where changes belong
 

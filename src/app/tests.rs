@@ -400,6 +400,11 @@ fn invalid_exclusions_stay_visible_and_edits_apply_on_rescan() {
     assert!(h.state().change.as_ref().unwrap().rules_changed);
     assert_eq!(tree[ROOT].files(), 3);
     let folder = tree.find(&tree.root().join("Films")).unwrap();
+    h.set_size(vec2(780., 500.));
+    h.state_mut().elapsed = Duration::from_secs(3662);
+    h.run_steps(3);
+    h.get_by_label_contains("Scan time 1h 01m 02s");
+    h.get_by_label("Scan details, 1 skipped");
     h.state_mut().confirm(folder);
     assert!(h.state().dialog.is_none());
     assert!(h.state().message.as_ref().unwrap().0.contains("skipped"));
@@ -427,6 +432,7 @@ fn cancel_and_resume_while_the_scan_is_active() {
     // Hold the worker result until the interaction to avoid racing a fast SSD.
     h.state_mut().running = Some(Running {
         progress: progress.clone(),
+        activity: Default::default(),
         started: Instant::now(),
         title: "Scanning test".into(),
         recycle: false,

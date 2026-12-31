@@ -1,6 +1,7 @@
 use crate::{
-    Id, Node, Omissions, Problem, ROOT, Tree,
+    Id, Node, Omissions, Phase, Problem, Progress, ROOT, Tree,
     platform::{self, Entry, Kind},
+    progress::MAX_WORKERS,
 };
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use rayon::Scope;
@@ -9,10 +10,7 @@ use std::{
     ffi::OsString,
     fs, io,
     path::{Path, PathBuf},
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed},
-    },
+    sync::Mutex,
 };
 
 const PROBLEM_LIMIT: usize = 512;
@@ -62,63 +60,6 @@ impl Options {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Phase {
-    Reading,
-    Merging,
-    Accounting,
-}
-
-#[derive(Default)]
-pub struct Progress {
-    cancel: AtomicBool,
-    phase: AtomicU8,
-    files: AtomicU64,
-    dirs: AtomicU64,
-    bytes: AtomicU64,
-    skipped: AtomicU64,
-    location: Mutex<PathBuf>,
-}
-
-impl Progress {
-    pub fn cancel(&self) {
-        self.cancel.store(true, Relaxed);
-    }
-    pub fn cancelled(&self) -> bool {
-        self.cancel.load(Relaxed)
-    }
-    pub fn files(&self) -> u64 {
-        self.files.load(Relaxed)
-    }
-    pub fn folders(&self) -> u64 {
-        self.dirs.load(Relaxed)
-    }
-    pub fn bytes(&self) -> u64 {
-        self.bytes.load(Relaxed)
-    }
-    pub fn skipped(&self) -> u64 {
-        self.skipped.load(Relaxed)
-    }
-    pub fn location(&self) -> Option<PathBuf> {
-        self.location.try_lock().ok().map(|p| p.clone())
-    }
-    pub fn phase(&self) -> Phase {
-        match self.phase.load(Relaxed) {
-            2 => Phase::Accounting,
-            1 => Phase::Merging,
-            _ => Phase::Reading,
-        }
-    }
-    fn check(&self) -> io::Result<()> {
-        if self.cancelled() {
-            Err(io::Error::new(io::ErrorKind::Interrupted, "Scan cancelled"))
-        } else {
-            Ok(())
-        }
-    }
-}
-
 pub fn scan(path: &Path, options: &Options, progress: &Progress) -> io::Result<Tree> {
     progress.check()?;
     // Resolve an explicitly selected root once. Descendant links are never followed.
@@ -151,7 +92,27 @@ pub fn rescan(tree: &Tree, id: Id, options: &Options, progress: &Progress) -> io
     Ok(next)
 }
 
+#[cfg(windows)]
+fn child_path(path: &Path, name: OsString) -> PathBuf {
+    // Verbatim paths and a single validated directory entry need no
+    // normalization. Avoid re-parsing the entire path for each child.
+    let parent = path.as_os_str();
+    let mut joined = OsString::with_capacity(parent.len() + 1 + name.len());
+    joined.push(parent);
+    if !parent.as_encoded_bytes().ends_with(b"\\") {
+        joined.push("\\");
+    }
+    joined.push(name);
+    joined.into()
+}
+
+#[cfg(not(windows))]
+fn child_path(path: &Path, name: OsString) -> PathBuf {
+    path.join(name)
+}
+
 fn read(path: &Path, base: &Path, options: &Options, progress: &Progress) -> io::Result<Tree> {
+    progress.start_read();
     let (root, device) = platform::inspect(path)?;
     if root.kind != Kind::Dir {
         return Err(io::Error::other("Choose a folder or drive to scan."));
@@ -164,9 +125,9 @@ fn read(path: &Path, base: &Path, options: &Options, progress: &Progress) -> io:
         .unwrap_or_else(|| {
             std::thread::available_parallelism()
                 .map_or(4, usize::from)
-                .clamp(2, 8)
+                .clamp(2, if cfg!(windows) { 12 } else { 8 })
         })
-        .clamp(1, 32);
+        .clamp(1, MAX_WORKERS);
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .thread_name(|i| format!("scan-{i}"))
@@ -202,10 +163,6 @@ impl State<'_> {
         if self.progress.cancelled() {
             return;
         }
-        self.progress.dirs.fetch_add(1, Relaxed);
-        if let Ok(mut current) = self.progress.location.try_lock() {
-            current.clone_from(&path);
-        }
         let mut entries: Vec<Entry> = Vec::new();
         let mut omitted = Omissions::default();
         let mut issues = Vec::new();
@@ -225,6 +182,7 @@ impl State<'_> {
                 });
             }
         };
+        let active = self.progress.reading(&path);
         let result = platform::read_dir(&path, self.device, key, &mut |item| {
             if self.progress.cancelled() {
                 return false;
@@ -249,8 +207,7 @@ impl State<'_> {
                             file_count += 1;
                             logical = logical.saturating_add(item.logical);
                             if file_count == 128 {
-                                self.progress.bytes.fetch_add(logical, Relaxed);
-                                self.progress.files.fetch_add(file_count, Relaxed);
+                                self.progress.record_files(file_count, logical);
                                 file_count = 0;
                                 logical = 0;
                             }
@@ -261,9 +218,9 @@ impl State<'_> {
             }
             true
         });
+        drop(active);
         if file_count > 0 {
-            self.progress.bytes.fetch_add(logical, Relaxed);
-            self.progress.files.fetch_add(file_count, Relaxed);
+            self.progress.record_files(file_count, logical);
         }
         let stamp = result.as_ref().ok().copied();
         if let Err(err) = result {
@@ -277,21 +234,21 @@ impl State<'_> {
             return;
         }
         let mut jobs = Vec::new();
+        let skipped = omitted.total();
         {
             // Only publication takes the lock. Directory I/O occurs concurrently.
             let mut tree = self.tree.lock().unwrap();
             let remaining = PROBLEM_LIMIT - tree.problems.len();
             tree.problems.extend(issues.into_iter().take(remaining));
-            if omitted.total() > 0 {
-                self.progress.skipped.fetch_add(omitted.total(), Relaxed);
+            if skipped > 0 {
                 tree.skipped.insert(id, omitted);
             }
             let first = tree.len() as Id;
             let count = entries.len() as u32;
-            for entry in entries {
-                match tree.push(Node::from_entry(id, &entry), &entry.name) {
+            for entry in &mut entries {
+                match tree.push(Node::from_entry(id, entry), &entry.name) {
                     Ok(child) if entry.kind == Kind::Dir => {
-                        jobs.push((child, entry.key, entry.name))
+                        jobs.push((child, entry.key, std::mem::take(&mut entry.name)))
                     }
                     Ok(_) => {}
                     Err(e) => {
@@ -307,13 +264,15 @@ impl State<'_> {
             folder.first = first;
             folder.count = count;
         }
+        drop(entries);
+        self.progress.finish_folder(jobs.len(), skipped);
         // All jobs for a folder share the same parent path. Reconstructing
         // long paths under the publication lock serialized deep scans.
         if !jobs.is_empty() {
             let path = std::sync::Arc::new(path);
             for (child, key, name) in jobs {
                 let path = path.clone();
-                scope.spawn(move |s| self.visit(s, child, key, path.join(name)));
+                scope.spawn(move |s| self.visit(s, child, key, child_path(&path, name)));
             }
         }
     }
@@ -327,10 +286,10 @@ impl State<'_> {
 /// Rebuild indices in parent-first order, substituting one subtree. Only
 /// the replacement has been read from disk. Remap diagnostics along with IDs.
 fn splice(old: &Tree, target: Id, new: &Tree, progress: &Progress) -> io::Result<Tree> {
-    progress.phase.store(Phase::Merging as u8, Relaxed);
     let mut result = Tree::new(old.root(), old.device, &old.patterns);
     let len =
         old.len() - old[target].files() as usize - old[target].folders() as usize - 1 + new.len();
+    progress.begin(Phase::Merging, len);
     result.reserve(len, old);
     result.push(old[ROOT], old.os_name(ROOT))?;
     let mut pending = VecDeque::from([(old, ROOT, ROOT)]);
@@ -364,25 +323,29 @@ fn splice(old: &Tree, target: Id, new: &Tree, progress: &Progress) -> io::Result
             let mut node = tree[from];
             node.parent = dst;
             let next = result.push(node, tree.os_name(from))?;
+            if next % 4096 == 0 {
+                progress.advance(next as usize)?;
+            }
             if node.is_dir() {
                 pending.push_back((tree, from, next));
             }
         }
     }
+    progress.advance(result.len())?;
     Ok(result)
 }
 
 /// Count every pathname logically. Attribute the physical bytes to the
 /// lexicographically first in-scope name for each nonzero filesystem ID.
 fn account(tree: &mut Tree, progress: &Progress) -> io::Result<()> {
-    progress.phase.store(Phase::Accounting as u8, Relaxed);
+    progress.begin(Phase::HardLinks, tree.len());
     // Store only 32-bit IDs. The 128-bit identity already lives in the arena.
     use std::hash::{BuildHasher, RandomState};
     let state = RandomState::new();
     let mut owners: hashbrown::HashTable<Id> = hashbrown::HashTable::with_capacity(tree.len());
     for id in tree.ids() {
         if id % 4096 == 0 {
-            progress.check()?;
+            progress.advance(id as usize)?;
         }
         let node = &mut tree.nodes[id as usize];
         node.reset();
@@ -410,7 +373,18 @@ fn account(tree: &mut Tree, progress: &Progress) -> io::Result<()> {
             .into_mut();
         if *owner != id {
             let other = *owner;
-            let earlier = tree.path(id) < tree.path(other);
+            // Compare relative components directly. Rebuilding two absolute
+            // paths for every hard link is expensive on deep system trees.
+            let earlier = tree
+                .lineage(id)
+                .into_iter()
+                .map(|part| tree.os_name(part))
+                .cmp(
+                    tree.lineage(other)
+                        .into_iter()
+                        .map(|part| tree.os_name(part)),
+                )
+                .is_lt();
             if earlier {
                 *owner = id;
             }
@@ -420,14 +394,16 @@ fn account(tree: &mut Tree, progress: &Progress) -> io::Result<()> {
         }
     }
     drop(owners);
+    let count = tree.len() - 1;
+    progress.begin(Phase::Accounting, count);
     for id in tree.ids().skip(1).rev() {
         if id % 8192 == 0 {
-            progress.check()?;
+            progress.advance(count - id as usize)?;
         }
         let node = tree[id];
         tree.nodes[node.parent as usize].absorb(node);
     }
-    progress.check()
+    progress.advance(count)
 }
 
 /// Refuse a destructive handoff if a previously scanned subtree now includes
@@ -445,9 +421,15 @@ pub fn verify_trash(tree: &Tree, id: Id, progress: &Progress) -> io::Result<Path
     if !current.skipped.is_empty() || tree.device != current.device {
         return Err(changed());
     }
+    progress.begin(Phase::Verifying, current.len());
+    let mut checked = 0;
     let mut pending = vec![(id, ROOT)];
     while let Some((before, after)) = pending.pop() {
         progress.check()?;
+        if checked % 4096 == 0 {
+            progress.advance(checked)?;
+        }
+        checked += 1;
         let old = tree[before];
         let now = current[after];
         if old.key == [0; 16]
@@ -471,5 +453,6 @@ pub fn verify_trash(tree: &Tree, id: Id, progress: &Progress) -> io::Result<Path
             pending.push((child, *other));
         }
     }
+    progress.advance(checked)?;
     tree.verify(id, true)
 }

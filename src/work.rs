@@ -280,14 +280,13 @@ fn build(
             .filter(|&id| tree[id].is_dir())
             .collect();
     }
-    if progress.cancelled() {
-        return Err(io::ErrorKind::Interrupted.into());
-    }
-    let index = Arc::new(Index::new(Arc::new(tree), scope, prefs.metric));
-    if progress.cancelled() {
-        return Err(io::ErrorKind::Interrupted.into());
-    }
-    let list = index.list(query);
+    let index = Arc::new(Index::with_progress(
+        Arc::new(tree),
+        scope,
+        prefs.metric,
+        progress,
+    )?);
+    let list = index.list_with_progress(query, progress)?;
     if selected != scope && list.position(selected).is_none() {
         selected = scope;
     }

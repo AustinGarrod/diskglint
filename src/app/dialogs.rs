@@ -202,7 +202,15 @@ impl App {
         field(
             ui,
             "Last scan time",
-            format!("{:.3} seconds", self.elapsed.as_secs_f64()),
+            if self.elapsed.as_secs() < 60 {
+                format!(
+                    "{}.{:03} s",
+                    self.elapsed.as_secs(),
+                    self.elapsed.subsec_millis()
+                )
+            } else {
+                elapsed_time(self.elapsed)
+            },
         );
         field(
             ui,

@@ -1,5 +1,4 @@
 use super::*;
-use diskglint_engine::Phase;
 
 // A small side profile with a status light, kept sharp at desktop scales.
 fn drive(ui: &Ui, center: Pos2, p: Colors, full: bool) {
@@ -33,7 +32,7 @@ fn drive(ui: &Ui, center: Pos2, p: Colors, full: bool) {
 }
 
 impl App {
-    fn mark(&self, ui: &Ui, rect: Rect) {
+    pub(super) fn mark(&self, ui: &Ui, rect: Rect) {
         ui.painter().image(
             self.logo.id(),
             rect,
@@ -292,121 +291,6 @@ impl App {
         .clicked()
         {
             self.dialog = Some(Dialog::Preferences(self.prefs.clone(), None));
-        }
-    }
-
-    pub(super) fn scanning(&mut self, ui: &mut Ui, rect: Rect) {
-        let Some(job) = &self.running else { return };
-        let p = Colors::of(ui);
-        ui.ctx().request_repaint_after(Duration::from_millis(45));
-        let g = &job.progress;
-        let seconds = job.started.elapsed().as_secs_f32();
-        let card = Rect::from_center_size(rect.center(), vec2(544., 252.));
-        let (x, y) = (card.left() + 26., card.top() + 24.);
-        if self.data.is_some() {
-            ui.painter()
-                .rect_filled(rect, 0., Color32::from_black_alpha(115));
-            ui.painter().rect(
-                card,
-                10.,
-                p.paper,
-                Stroke::new(1., p.edge),
-                StrokeKind::Inside,
-            );
-        } else {
-            ui.painter().rect_filled(rect, 0., p.paper);
-        }
-        self.mark(ui, slot(x, y, 39., 39.));
-        label(
-            ui,
-            slot(x + 52., y - 3., 437., 25.),
-            &job.title,
-            bold(17.),
-            p.ink,
-            Align::Min,
-        );
-        let phase = match g.phase() {
-            Phase::Reading => "Reading folders",
-            Phase::Merging => "Updating folders",
-            Phase::Accounting => "Building the space map",
-        };
-        let phase = if g.cancelled() {
-            "Cancelling…"
-        } else {
-            phase
-        };
-        label(
-            ui,
-            slot(x + 52., y + 21., 437., 21.),
-            format!("{phase}   ·   {seconds:.1} s"),
-            regular(12.5),
-            p.dim,
-            Align::Min,
-        );
-        let bar = slot(x, y + 62., 492., 5.);
-        ui.painter().rect_filled(bar, 3., p.line);
-        let t = if self.prefs.reduced_motion {
-            0.
-        } else {
-            (1. - (seconds * 2.8).cos()) * 0.5
-        };
-        ui.painter().rect_filled(
-            slot(x + t * 370., bar.top(), 122., bar.height()),
-            3.,
-            p.action,
-        );
-        for (i, (title, text)) in [
-            ("Files", number(g.files())),
-            ("Folders", number(g.folders())),
-            ("Logical size", self.prefs.bytes(g.bytes())),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let x = x + 171. * i as f32;
-            label(
-                ui,
-                slot(x, y + 89., 140., 25.),
-                text,
-                bold(19.),
-                p.ink,
-                Align::Min,
-            );
-            label(
-                ui,
-                slot(x, y + 114., 140., 21.),
-                title,
-                regular(12.5),
-                p.dim,
-                Align::Min,
-            );
-        }
-        let location = g
-            .location()
-            .map(|path| UserPath(&path).to_string())
-            .unwrap_or_default();
-        let status = slot(x, y + 166., if job.recycle { 492. } else { 378. }, 36.);
-        label(ui, status, &location, regular(12.), p.dim, Align::Min);
-        ui.interact(status, ui.scope_id().with("scanning path"), Sense::hover())
-            .on_hover_text(location);
-        if !job.recycle
-            && !g.cancelled()
-            && (button(
-                ui,
-                slot(x + 393., y + 167., 99., 34.),
-                "cancel",
-                icon::X,
-                "Cancel",
-                "Cancel scan (Esc)",
-                Kind::Outline,
-            )
-            .clicked()
-                || ui.input(|i| i.key_pressed(Key::Escape)))
-        {
-            g.cancel();
-            self.running = None;
-            self.toast("Scan cancelled");
-            ui.ctx().request_repaint();
         }
     }
 }

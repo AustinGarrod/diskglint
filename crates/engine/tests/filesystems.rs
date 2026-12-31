@@ -266,3 +266,36 @@ fn recycle_preflight_checks_descendants_and_report_is_spreadsheet_safe() -> io::
     assert_eq!(&rows[1][2], "4");
     Ok(())
 }
+
+#[test]
+fn deep_hard_links_pick_the_first_component_path_regardless_of_worker_order() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let original = temp.path().join("a.sibling");
+    fs::write(&original, b"payload")?;
+    for dir in [
+        "a/nested/next",
+        "a/second",
+        "other/elsewhere",
+        "a.sorts_later",
+    ] {
+        fs::create_dir_all(temp.path().join(dir))?;
+        fs::hard_link(&original, temp.path().join(dir).join("linked"))?;
+    }
+    for threads in [1, 8] {
+        let tree = scan(
+            temp.path(),
+            &Options {
+                threads: Some(threads),
+                ..Options::default()
+            },
+            &Progress::default(),
+        )?;
+        let files: Vec<_> = tree.ids().filter(|&id| !tree[id].is_dir()).collect();
+        let first = *files.iter().min_by_key(|&&id| tree.path(id)).unwrap();
+        assert_eq!(tree.aliases(), 4);
+        for id in files {
+            assert_eq!(tree[id].is_alias(), id != first);
+        }
+    }
+    Ok(())
+}

@@ -860,14 +860,12 @@ impl App {
         hline(ui, r.left(), r.right(), y, p.edge);
         let mut x = r.left() + 14.;
         let issue = tree.omissions().total();
-        let text = if self.requested.is_some() {
-            "Updating…".into()
-        } else if issue > 0 {
+        let text = if issue > 0 {
             format!("{} skipped", number(issue))
-        } else if self.elapsed.as_millis() < 1000 {
-            format!("{} ms", self.elapsed.as_millis())
+        } else if self.requested.is_some() {
+            "Updating…".into()
         } else {
-            format!("{:.1} s", self.elapsed.as_secs_f64())
+            "Scan details".into()
         };
         let w = ui
             .painter()
@@ -880,7 +878,12 @@ impl App {
             .interact(detail, ui.scope_id().with("scan details"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
         response.widget_info(|| {
-            WidgetInfo::labeled(Role::Button, true, format!("Scan details, {text}"))
+            let title = if issue > 0 {
+                format!("Scan details, {text}")
+            } else {
+                "Scan details".to_owned()
+            };
+            WidgetInfo::labeled(Role::Button, true, title)
         });
         if response.clicked() {
             self.dialog = Some(Dialog::Issues);
@@ -889,7 +892,10 @@ impl App {
             ui.painter().rect_filled(detail, 4., p.hover);
         }
         focus(ui, &response);
-        response.on_hover_text("Scan details and skipped items");
+        response.on_hover_text(format!(
+            "Scan details and skipped items  ·  {}",
+            scan_time(self.elapsed)
+        ));
         glyph(
             ui,
             pos2(x + 6., r.center().y),
@@ -913,11 +919,12 @@ impl App {
         vline(ui, x, y + 8., r.bottom() - 8., p.edge);
         x += 12.;
         let stats = format!(
-            "{} files   ·   {} folders   ·   {} {}",
+            "{} files   ·   {} folders   ·   {} {}   ·   Scan time {}",
             number(total.files()),
             number(total.folders()),
             self.prefs.bytes(data.index.size(scope)),
-            data.index.metric.label().to_lowercase()
+            data.index.metric.label().to_lowercase(),
+            scan_time(self.elapsed)
         );
         let sw = ui
             .painter()
@@ -926,14 +933,14 @@ impl App {
             .x
             + 8.;
         let right = r.right() - 16.;
-        label(
-            ui,
-            slot(right - sw, y, sw, r.height()),
-            stats,
-            regular(12.),
-            p.dim,
-            Align::Max,
-        );
+        let stats_rect = slot(right - sw, y, sw, r.height());
+        ui.interact(
+            stats_rect,
+            ui.scope_id().with("scan statistics"),
+            Sense::hover(),
+        )
+        .widget_info(|| WidgetInfo::labeled(Role::Label, true, &stats));
+        label(ui, stats_rect, stats, regular(12.), p.dim, Align::Max);
         let name = if selected == scope {
             let other = match data.index.metric {
                 Metric::Logical => Metric::Allocated,

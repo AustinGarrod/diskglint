@@ -1,10 +1,11 @@
 //! Derived views share the same stable IDs. Construct these on a worker,
 //! then pass the finished result to the renderer by reference.
-use crate::{Id, Metric, ROOT, Tree};
+use crate::{Id, Metric, Phase, Progress, ROOT, Tree};
 use rayon::prelude::*;
 use std::{
     cmp::Ordering,
     collections::{HashMap, HashSet},
+    io,
     path::Path,
     sync::Arc,
 };
@@ -187,58 +188,117 @@ fn compare_names(tree: &Tree, a: Id, b: Id) -> Ordering {
         .then_with(|| a.cmp(b))
 }
 
+fn extension(name: &std::ffi::OsStr) -> std::borrow::Cow<'_, str> {
+    // Each name in the arena is already a single path component. In the
+    // common case only the extension needs to be decoded.
+    let bytes = name.as_encoded_bytes();
+    match bytes.iter().rposition(|&byte| byte == b'.') {
+        None | Some(0) => "".into(),
+        Some(dot) => match std::str::from_utf8(&bytes[dot + 1..]) {
+            Ok(ext) => ext.into(),
+            Err(_) => Path::new(name)
+                .extension()
+                .unwrap_or_default()
+                .to_string_lossy(),
+        },
+    }
+}
+
 impl Index {
     pub fn new(tree: Arc<Tree>, scope: Id, metric: Metric) -> Self {
+        Self::with_progress(tree, scope, metric, &Progress::default())
+            .expect("private progress cannot be cancelled")
+    }
+
+    pub fn with_progress(
+        tree: Arc<Tree>,
+        scope: Id,
+        metric: Metric,
+        progress: &Progress,
+    ) -> io::Result<Self> {
+        progress.check()?;
+        let count = if tree[scope].is_dir() {
+            (tree[scope].files() + tree[scope].folders()) as usize
+        } else {
+            0
+        };
+        progress.begin(Phase::Sorting, count);
         let mut children: Vec<Id> = tree.ids().collect();
+        let mut descendants = Vec::new();
+        let order = |&a: &Id, &b: &Id| {
+            tree[b]
+                .size(metric)
+                .cmp(&tree[a].size(metric))
+                .then_with(|| compare_names(&tree, a, b))
+        };
+        if scope == ROOT {
+            // Siblings occupy a contiguous interval and parents precede
+            // children. Sort independent intervals together in batches.
+            let block = |id: Id| tree[tree[id].parent()].first / 16384;
+            children[1..]
+                .par_chunk_by_mut(|&a, &b| block(a) == block(b))
+                .try_for_each(|batch| {
+                    progress.check()?;
+                    for list in batch.chunk_by_mut(|&a, &b| tree[a].parent() == tree[b].parent()) {
+                        list.par_sort_unstable_by(order);
+                    }
+                    progress.increment(batch.len())
+                })?;
+        } else {
+            // A zoomed scope can contain non-contiguous ranges.
+            descendants.reserve(count);
+            let mut pending = vec![scope];
+            while let Some(id) = pending.pop() {
+                let range = tree[id].children();
+                let list = &mut children[range.start as usize..range.end as usize];
+                list.par_sort_unstable_by(order);
+                descendants.extend_from_slice(list);
+                pending.extend(list.iter().copied().filter(|&child| tree[child].is_dir()));
+                progress.advance(descendants.len())?;
+            }
+        }
+        progress.begin(Phase::Indexing, count);
         let mut types_by_id = vec![Id::MAX; tree.len()];
         let mut types: Vec<FileType> = Vec::new();
         let mut by_ext: HashMap<String, u32> = HashMap::new();
-        let mut descendants =
-            Vec::with_capacity((tree[scope].files() + tree[scope].folders()) as usize);
-        let mut pending = vec![scope];
-        while let Some(id) = pending.pop() {
-            let range = tree[id].children();
-            let list = &mut children[range.start as usize..range.end as usize];
-            list.par_sort_unstable_by(|&a, &b| {
-                tree[b]
-                    .size(metric)
-                    .cmp(&tree[a].size(metric))
-                    .then_with(|| compare_names(&tree, a, b))
-            });
-            for &child in list.iter() {
-                descendants.push(child);
-                let node = tree[child];
-                if node.is_dir() {
-                    pending.push(child);
+        // At the root an arena-order walk has better locality. No separate
+        // descendant ID array is needed for the listing either.
+        let whole_tree = if scope == ROOT { count } else { 0 };
+        let ids = tree
+            .ids()
+            .skip(1)
+            .take(whole_tree)
+            .chain(descendants.iter().copied());
+        for (i, child) in ids.enumerate() {
+            if i % 4096 == 0 {
+                progress.advance(i)?;
+            }
+            let node = tree[child];
+            if !node.is_dir() {
+                let raw = extension(tree.os_name(child));
+                let slot = if let Some(&slot) = by_ext.get(raw.as_ref()) {
+                    slot
                 } else {
-                    let raw = Path::new(tree.os_name(child))
-                        .extension()
-                        .unwrap_or_default()
-                        .to_string_lossy();
-                    let slot = if let Some(&slot) = by_ext.get(raw.as_ref()) {
-                        slot
-                    } else {
-                        let ext = raw.to_lowercase();
-                        let slot = *by_ext.entry(ext.clone()).or_insert_with(|| {
-                            let slot = types.len() as u32;
-                            types.push(FileType {
-                                category: Category::from_extension(&ext),
-                                extension: ext,
-                                count: 0,
-                                bytes: 0,
-                            });
-                            slot
+                    let ext = raw.to_lowercase();
+                    let slot = *by_ext.entry(ext.clone()).or_insert_with(|| {
+                        let slot = types.len() as u32;
+                        types.push(FileType {
+                            category: Category::from_extension(&ext),
+                            extension: ext,
+                            count: 0,
+                            bytes: 0,
                         });
-                        if *raw != types[slot as usize].extension {
-                            by_ext.insert(raw.into_owned(), slot);
-                        }
                         slot
-                    };
-                    types_by_id[child as usize] = slot;
-                    let row = &mut types[slot as usize];
-                    row.count += 1;
-                    row.bytes = row.bytes.saturating_add(node.size(metric));
-                }
+                    });
+                    if *raw != types[slot as usize].extension {
+                        by_ext.insert(raw.into_owned(), slot);
+                    }
+                    slot
+                };
+                types_by_id[child as usize] = slot;
+                let row = &mut types[slot as usize];
+                row.count += 1;
+                row.bytes = row.bytes.saturating_add(node.size(metric));
             }
         }
         let mut type_order: Vec<_> = (0..types.len()).collect();
@@ -249,7 +309,8 @@ impl Index {
                 .then_with(|| types[a].extension.cmp(&types[b].extension))
         });
         let type_positions = positions_by_type(&type_order);
-        Self {
+        progress.advance(count)?;
+        Ok(Self {
             tree,
             scope,
             metric,
@@ -259,7 +320,7 @@ impl Index {
             types_by_id,
             children,
             descendants,
-        }
+        })
     }
 
     pub fn file_type(&self, id: Id) -> Option<&FileType> {
@@ -292,6 +353,18 @@ impl Index {
     }
 
     pub fn list(&self, query: Query) -> Listing {
+        self.list_with_progress(query, &Progress::default())
+            .expect("private progress cannot be cancelled")
+    }
+
+    pub fn list_with_progress(&self, query: Query, progress: &Progress) -> io::Result<Listing> {
+        progress.check()?;
+        let descendants = if self.scope == ROOT {
+            &self.children[1..]
+        } else {
+            &self.descendants
+        };
+        progress.begin(Phase::Listing, descendants.len());
         let mut rows = Vec::new();
         let mut depths = Vec::new();
         let mut highlights = Vec::new();
@@ -299,12 +372,21 @@ impl Index {
         let mut positions = Vec::new();
         if query.nested() {
             let mut pending = vec![(self.scope, 0u32)];
+            let mut considered = 0;
             // Use explicit iterators for arbitrary depth and avoid path reconstruction.
             while let Some((id, depth)) = pending.pop() {
                 if id != self.scope {
+                    if rows.len() % 4096 == 0 {
+                        progress.advance(considered)?;
+                    }
+                    considered += 1;
                     rows.push(id);
                     depths.push(depth - 1);
                     if !query.expanded.contains(&id) {
+                        let node = self.tree[id];
+                        if node.is_dir() {
+                            considered += (node.files() + node.folders()) as usize;
+                        }
                         continue;
                     }
                 }
@@ -324,7 +406,10 @@ impl Index {
                 highlights.resize(self.tree.len(), false);
                 type_matches.resize(self.types.len(), false);
             }
-            for &id in &self.descendants {
+            for (i, &id) in descendants.iter().enumerate() {
+                if i % 4096 == 0 {
+                    progress.advance(i)?;
+                }
                 let n = self.tree[id];
                 if (query.view == View::Files && n.is_dir())
                     || (query.view == View::Folders && !n.is_dir())
@@ -350,12 +435,13 @@ impl Index {
             }
             if !highlights.is_empty() {
                 // Every ancestor appears before its descendants in this traversal.
-                for &id in self.descendants.iter().rev() {
+                for &id in descendants.iter().rev() {
                     if highlights[id as usize] {
                         highlights[self.tree[id].parent() as usize] = true;
                     }
                 }
             }
+            progress.check()?;
             self.sort(&mut rows, &query);
         }
         if rows.len() > 4096 {
@@ -387,7 +473,8 @@ impl Index {
             let positions = positions_by_type(&order);
             Some((order, positions))
         };
-        Listing {
+        progress.advance(descendants.len())?;
+        Ok(Listing {
             query,
             rows,
             depths,
@@ -395,7 +482,7 @@ impl Index {
             type_matches,
             sorted_types,
             positions,
-        }
+        })
     }
 }
 

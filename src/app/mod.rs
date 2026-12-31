@@ -1,6 +1,7 @@
 mod dialogs;
 mod home;
 mod map;
+mod scanning;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -8,7 +9,7 @@ mod toolbar;
 
 use crate::{
     native,
-    preferences::{Preferences, number, percent},
+    preferences::{Preferences, elapsed_time, number, percent, scan_time},
     theme::{self, Kind, *},
     work::{Data, Event, Target, Workers},
 };
@@ -22,6 +23,7 @@ use std::{
 
 struct Running {
     progress: Arc<Progress>,
+    activity: scanning::Activity,
     started: Instant,
     title: String,
     recycle: bool,
@@ -277,6 +279,7 @@ impl App {
         };
         self.running = Some(Running {
             progress: progress.clone(),
+            activity: Default::default(),
             started: Instant::now(),
             title,
             recycle: matches!(target, Target::Recycle { .. }),

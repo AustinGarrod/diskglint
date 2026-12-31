@@ -1,7 +1,7 @@
 use directories::ProjectDirs;
 use diskglint_engine::{Metric, Options};
 use serde::{Deserialize, Serialize};
-use std::{fs, io, path::PathBuf};
+use std::{fs, io, path::PathBuf, time::Duration};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Appearance {
@@ -142,6 +142,42 @@ pub fn percent(share: f64) -> String {
     } else {
         format!("{:.1}%", 100. * share)
     }
+}
+
+/// Integer units keep the clock from rounding up to 60 seconds just
+/// before a minute boundary.
+pub fn elapsed_time(time: Duration) -> String {
+    let seconds = time.as_secs();
+    match seconds {
+        0..60 => format!("{seconds}.{} s", time.subsec_millis() / 100),
+        60..3600 => format!("{}m {:02}s", seconds / 60, seconds % 60),
+        _ => format!(
+            "{}h {:02}m {:02}s",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        ),
+    }
+}
+
+pub fn scan_time(time: Duration) -> String {
+    if time.as_secs() == 0 {
+        format!("{} ms", time.as_millis())
+    } else {
+        elapsed_time(time)
+    }
+}
+
+#[test]
+fn scan_times_roll_over_at_minutes_and_hours() {
+    let ms = Duration::from_millis;
+    assert_eq!(scan_time(ms(48)), "48 ms");
+    assert_eq!(elapsed_time(ms(48)), "0.0 s");
+    assert_eq!(elapsed_time(ms(59_999)), "59.9 s");
+    assert_eq!(scan_time(ms(60_000)), "1m 00s");
+    assert_eq!(elapsed_time(ms(3_599_999)), "59m 59s");
+    assert_eq!(elapsed_time(ms(3_600_000)), "1h 00m 00s");
+    assert_eq!(scan_time(ms(90_125_500)), "25h 02m 05s");
 }
 
 #[test]

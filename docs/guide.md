@@ -38,14 +38,26 @@ You can also drop a folder on the window or pass a directory as the first
 argument to the executable. The arrow next to **Scan folder** lists drives
 and has a **Return to drives** command.
 
-The progress view shows the current location, elapsed time, file and
-folder counts and logical bytes seen so far. The bar indicates activity.
-The total number of items is unknown until enumeration finishes.
+During **Reading folders**, the bar shows completed folder visits out of
+all folders discovered so far, including the root. Finding more folders
+can lower the percentage. A single large folder may stay at zero while
+its file count and byte total climb. Later steps, such as checking hard
+links and building the map, each have their own bar and fixed item count.
+
+Long paths keep the last folders visible. Hover to read the full path.
+When several workers are reading, Diskglint shows the longest active read
+and the recent rate across all workers. After two seconds without a
+counter change it shows how long the counters have been quiet. A slow
+filesystem call can still be in progress. Moving files during a scan
+can change what the scanner sees. Rescan after the move for fresh totals.
+
 **Cancel** or **Esc** returns to the previous snapshot. Pending operating
 system calls may finish in the background. A cancelled result cannot
 replace a later scan.
 
-At bottom left, select the scan time or the skipped count. **Scan details**
+The bottom bar keeps the last scan time beside the totals, including minutes
+and hours for longer scans. At bottom left, click **Scan details** or the
+skipped count. **Scan details**
 shows the root path, totals, extra hard links, estimated allocations,
 exclusion patterns and a sample of any read errors. An unreadable root
 produces an error and leaves any existing scan available.
