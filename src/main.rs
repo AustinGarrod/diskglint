@@ -17,7 +17,7 @@ fn main() -> std::process::ExitCode {
     }
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/diskglint.png"))
         .expect("embedded icon");
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("ca.austingarrod.diskglint")
             .with_title("Diskglint")
@@ -26,6 +26,16 @@ fn main() -> std::process::ExitCode {
             .with_min_inner_size([780., 500.]),
         ..Default::default()
     };
+    // The map uses modest vertex buffers. Leave adapter selection to wgpu
+    // but prefer smaller allocation blocks so scans have more headroom.
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        let original = setup.device_descriptor.clone();
+        setup.device_descriptor =
+            std::sync::Arc::new(move |adapter| eframe::wgpu::DeviceDescriptor {
+                memory_hints: eframe::wgpu::MemoryHints::MemoryUsage,
+                ..original(adapter)
+            });
+    }
     let initial = first.map(std::path::PathBuf::from);
     if let Err(error) = eframe::run_native(
         "Diskglint",
