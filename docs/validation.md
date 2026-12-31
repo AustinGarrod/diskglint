@@ -237,6 +237,32 @@ files as a fresh install. Reinstallation and removal preserved user
 preferences. An export of the build directory matched an independent
 enumeration of 13,310 files, 4,885 folders and 4,340,227,397 logical bytes.
 
+### Published 1.1.0 downloads
+
+The [1.1.0 release](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0)
+points to [`1e290d9`](https://github.com/AustinGarrod/diskglint/commit/1e290d9751ddc77479e10829977090130a8f6188).
+All 104 files in the public source ZIP matched the tagged Git tree.
+Recompiling both workspace packages from that archive with cached
+dependencies and running `cargo test --workspace --locked --offline`
+passed all 46 routine tests.
+
+The installer, portable ZIP and checksum file were downloaded through
+GitHub CLI and independently over anonymous HTTPS. All three matched
+the local files and GitHub’s SHA-256 digests.
+
+| Windows x64 download | SHA-256 |
+| --- | --- |
+| Installer | `4fa2bae8183f11491b6962ed45d11088f6cf70a3a94fa6a0fc8ddf10fb229bff` |
+| Portable ZIP | `33d63791a6373a070d01f6bbb43398a39d1fa02c05d93cb7a417f93eca86a9a4` |
+
+The anonymous downloads passed the installation, reinstallation, removal,
+Unicode export and overwrite checks. The portable executable opened a
+responsive window, loaded graphics libraries and exited cleanly with
+only Windows system directories on PATH. After the build directory
+stopped changing, the public and local executables produced byte-for-byte
+identical CSV reports for all 13,310 files. Their totals matched an
+independent enumeration.
+
 ## Repeat the benchmark
 
 On Windows, start with a small fixture if disk space or time is limited.
