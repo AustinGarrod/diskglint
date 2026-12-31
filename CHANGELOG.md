@@ -12,6 +12,8 @@ Diskglint uses semantic versions. Release tags are prefixed with `v`.
   exclusions while retaining the original paths.
 - Copy the selected path when the desktop sends a clipboard event. Text
   fields keep their own copy behavior.
+- Clarify the size change after a rescan. Expose scan counters, filter
+  counts, empty lists and completion messages to accessibility tools.
 - Fix universal packaging and add a [local Mac ZIP check](scripts/verify-macos.sh).
 
 ## [1.1.0](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0) — 2026-12-31

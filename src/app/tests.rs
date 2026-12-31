@@ -224,6 +224,7 @@ fn tabs_metric_search_and_extension_filters() {
     let data = h.state().data.as_ref().unwrap();
     assert_eq!(data.list.rows.len(), 1);
     assert_eq!(data.list.query.extension.as_deref(), Some("mp4"));
+    h.get_by_label(".mp4   ·   1 match");
     key(&mut h, Key::Escape);
     h.key_press_modifiers(Modifiers::COMMAND, Key::F);
     h.run_steps(3);
@@ -234,6 +235,11 @@ fn tabs_metric_search_and_extension_filters() {
     let data = h.state().data.as_ref().unwrap();
     assert_eq!(data.list.rows.len(), 1);
     assert_eq!(data.index.tree.name(data.list.rows[0]), "island.mov");
+    h.get_by_label("1 match");
+    h.event(egui::Event::Text("missing".into()));
+    settle(&mut h);
+    h.get_by_label("0 matches");
+    h.get_by_label("No matches in this folder");
     key(&mut h, Key::Escape);
     assert!(!h.state().query.filtered());
 }
@@ -452,6 +458,12 @@ fn navigation_shortcuts_and_rescan_keep_the_expected_scope() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::R);
     settle(&mut h);
     assert_eq!(h.state().data.as_ref().unwrap().index.tree[ROOT].files(), 5);
+    h.get_by_label("Rescan complete  ·  Logical size +3 B");
+    key(&mut h, Key::F5);
+    h.get_by_label("Rescan complete  ·  Logical size unchanged");
+    click(&mut h, "On disk");
+    key(&mut h, Key::F5);
+    h.get_by_label("Rescan complete  ·  Size on disk unchanged");
 }
 
 #[test]
@@ -602,8 +614,13 @@ fn cancel_and_resume_while_the_scan_is_active() {
         refreshed: None,
     });
     h.run_steps(4);
+    h.get_by_label_contains("Scanning test, elapsed ");
+    h.get_by_label("Files 0");
+    h.get_by_label("Folders 0");
+    h.get_by_label("Logical size 0 B");
     h.get_by_label("Cancel").click();
     h.run_steps(3);
+    h.get_by_label("Scan cancelled");
     assert!(progress.cancelled());
     assert!(h.state().running.is_none());
     let ctx = h.ctx.clone();
@@ -768,6 +785,7 @@ fn drive_selection_empty_folder_and_keyboard_minimum_filter() {
     h.run_steps(4);
     settle(&mut h);
     assert_eq!(h.state().data.as_ref().unwrap().index.tree.len(), 1);
+    h.get_by_label("This folder is empty");
     fs::write(dir.path().join("big"), vec![0; 1_100_000]).unwrap();
     fs::write(dir.path().join("small"), b"_").unwrap();
     key(&mut h, Key::F5);

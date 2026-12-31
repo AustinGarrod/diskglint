@@ -134,7 +134,9 @@ for a closer view of their allocations. The two totals can still differ.
 Right-click a folder and choose **Rescan this folder**. The equivalent
 action on a file rereads its parent. Use **F5** on Windows or **⌘R** on
 macOS to rescan the entire original location. Changes elsewhere only appear
-after those folders are scanned.
+after those folders are scanned. The completion message shows how much
+the selected size measure changed. An unchanged total can still include
+new, deleted or renamed files.
 After a refresh, open **Scan details** for the updated path and the change
 in logical size, allocation and file count across the snapshot.
 
@@ -232,7 +234,8 @@ $run.ExitCode
 ## Keyboard shortcuts
 
 On a Mac, **⌘** means Command and **⌥** means Option. During text editing,
-copy and delete apply to the text.
+copy and delete apply to the text. If **⌘?** opens the macOS Help search,
+choose **Help → Diskglint Help** to see the shortcut list.
 
 | Windows | macOS | Action |
 | --- | --- | --- |
@@ -251,7 +254,7 @@ copy and delete apply to the text.
 | Delete | ⌘Delete (⌘⌫) | Review a move to the Recycle Bin or Trash |
 | Shift+Delete | Context menu only | Review permanent deletion |
 | Ctrl+, | ⌘, | Preferences or Settings |
-| F1 | ⌘? | Help |
+| F1 | F1 or Help → Diskglint Help | Show keyboard shortcuts |
 | Esc | Esc | Close a dialog, clear filters, restore panels or cancel a scan |
 
 ## Known limitations

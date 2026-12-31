@@ -249,12 +249,17 @@ impl App {
                                 let metric = self.prefs.metric;
                                 let bytes =
                                     self.data.as_ref().unwrap().index.tree[ROOT].size(metric);
-                                let delta = self.prefs.delta(change.before.size(metric), bytes);
-                                self.toast(format!(
-                                    "Rescan complete  ·  {} {}",
-                                    metric.label(),
-                                    delta
-                                ));
+                                let before = change.before.size(metric);
+                                let size = match metric {
+                                    Metric::Logical => "Logical size",
+                                    Metric::Allocated => "Size on disk",
+                                };
+                                let delta = if before == bytes {
+                                    "unchanged".to_owned()
+                                } else {
+                                    self.prefs.delta(before, bytes)
+                                };
+                                self.toast(format!("Rescan complete  ·  {size} {delta}"));
                             }
                         }
                     }
@@ -591,6 +596,8 @@ impl eframe::App for App {
                     vec2(width, 34.),
                 );
                 ui.painter().rect_filled(bounds, 7., p.ink);
+                ui.interact(bounds, ui.scope_id().with("notification"), Sense::hover())
+                    .widget_info(|| WidgetInfo::labeled(Role::Status, true, text));
                 label(ui, bounds, text, bold(13.), p.paper, Align::Center);
                 ctx.request_repaint_after(until.saturating_duration_since(Instant::now()));
             } else {

@@ -213,12 +213,17 @@ impl App {
             title.clone()
         };
         label(ui, heading, shown, bold(17.), p.ink, Align::Min);
-        ui.interact(heading, ui.scope_id().with("scan title"), Sense::hover())
-            .on_hover_text(title);
+        let elapsed = elapsed_time(view.elapsed);
+        let heading_response =
+            ui.interact(heading, ui.scope_id().with("scan title"), Sense::hover());
+        heading_response.widget_info(|| {
+            WidgetInfo::labeled(Role::Label, true, format!("{title}, elapsed {elapsed}"))
+        });
+        heading_response.on_hover_text(title);
         label(
             ui,
             slot(x + width - 114., y + 4., 114., 28.),
-            elapsed_time(view.elapsed),
+            elapsed,
             regular(14.),
             p.dim,
             Align::Max,
@@ -281,6 +286,12 @@ impl App {
         .enumerate()
         {
             let x = x + 182. * i as f32;
+            ui.interact(
+                slot(x, y + 109., 162., 47.),
+                ui.scope_id().with(("scan counter", title)),
+                Sense::hover(),
+            )
+            .widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{title} {text}")));
             label(
                 ui,
                 slot(x, y + 109., 162., 26.),

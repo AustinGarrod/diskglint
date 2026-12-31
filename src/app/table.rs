@@ -327,14 +327,11 @@ impl App {
                 )
             });
             glyph(ui, pos2(x + 24., top + 16.), icon::FUNNEL, 15., p.accent);
-            label(
-                ui,
-                slot(x + 41., top, w - 156., 32.),
-                details.join("   ·   "),
-                bold(12.5),
-                p.accent,
-                Align::Min,
-            );
+            let summary = details.join("   ·   ");
+            let bounds = slot(x + 41., top, w - 156., 32.);
+            ui.interact(bounds, ui.scope_id().with("filter summary"), Sense::hover())
+                .widget_info(|| WidgetInfo::labeled(Role::Label, true, &summary));
+            label(ui, bounds, summary, bold(12.5), p.accent, Align::Min);
             if button(
                 ui,
                 slot(r.right() - 103., top + 2., 92., 28.),
@@ -414,6 +411,8 @@ impl App {
             } else {
                 "This folder is empty"
             };
+            rows.interact(main, rows.scope_id().with("empty list"), Sense::hover())
+                .widget_info(|| WidgetInfo::labeled(Role::Label, true, msg));
             label(&rows, main, msg, regular(14.), p.dim, Align::Center);
         } else {
             scroll.show_rows(&mut rows, height, data.list.rows.len(), |ui, range| {
