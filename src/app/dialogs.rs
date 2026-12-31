@@ -1,0 +1,444 @@
+use super::*;
+use crate::preferences::Appearance;
+use diskglint_engine::Index;
+
+fn subtitle(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).size(12.5).color(Colors::of(ui).dim));
+}
+
+fn field(ui: &mut Ui, name: &str, value: impl Into<String>) {
+    let p = Colors::of(ui);
+    ui.horizontal(|ui| {
+        ui.set_min_height(18.);
+        ui.add_sized(
+            [131., 18.],
+            Label::new(RichText::new(name).color(p.dim)).halign(Align::Min),
+        );
+        ui.label(RichText::new(value.into()).font(bold(13.)));
+    });
+}
+
+fn section(ui: &mut Ui, text: &str) {
+    ui.add_space(4.);
+    ui.label(RichText::new(text).font(bold(14.)));
+}
+
+fn control(ui: &mut Ui, text: &str, kind: Kind) -> bool {
+    let w = ui
+        .painter()
+        .layout_no_wrap(text.into(), bold(13.), Color32::WHITE)
+        .size()
+        .x;
+    let (r, _) = ui.allocate_exact_size(vec2((w + 29.).max(82.), 33.), Sense::hover());
+    button(ui, r, ("dialog", text), "", text, "", kind).clicked()
+}
+
+fn buttons(ui: &mut Ui, primary: &str, cancel: bool, kind: Kind) -> (bool, bool) {
+    ui.add_space(5.);
+    ui.separator();
+    ui.add_space(3.);
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let yes = control(ui, primary, kind);
+        let no = cancel && control(ui, "Cancel", Kind::Outline);
+        (yes, no)
+    })
+    .inner
+}
+
+fn path_block(ui: &mut Ui, path: &std::path::Path) {
+    let p = Colors::of(ui);
+    Frame::new()
+        .inner_margin(10)
+        .fill(p.base)
+        .corner_radius(5.)
+        .stroke(Stroke::new(1., p.line))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ScrollArea::vertical()
+                .id_salt("path")
+                .max_height(70.)
+                .show(ui, |ui| {
+                    ui.add(
+                        Label::new(
+                            RichText::new(display_name(&UserPath(path).to_string())).size(13.),
+                        )
+                        .wrap()
+                        .selectable(true),
+                    );
+                });
+        });
+}
+
+fn settings(ui: &mut Ui, draft: &mut Preferences) {
+    ui.spacing_mut().item_spacing = vec2(8., 7.);
+    ui.horizontal(|ui| {
+        ui.add_sized([122., 25.], Label::new("Appearance").halign(Align::Min));
+        for (mode, name) in [
+            (Appearance::System, "System"),
+            (Appearance::Light, "Light"),
+            (Appearance::Dark, "Dark"),
+        ] {
+            if ui
+                .selectable_label(draft.appearance == mode, name)
+                .clicked()
+            {
+                draft.appearance = mode;
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.add_sized([122., 25.], Label::new("Size units").halign(Align::Min));
+        ui.selectable_value(&mut draft.binary, false, "Decimal (GB)");
+        ui.selectable_value(&mut draft.binary, true, "Binary (GiB)");
+    });
+    ui.horizontal(|ui| {
+        ui.add_sized([122., 25.], Label::new("Row spacing").halign(Align::Min));
+        ui.selectable_value(&mut draft.compact, false, "Standard");
+        ui.selectable_value(&mut draft.compact, true, "Compact");
+    });
+    ui.checkbox(&mut draft.reduced_motion, "Reduce motion");
+    ui.separator();
+    section(ui, "Scanning");
+    ui.horizontal(|ui| {
+        ui.add_sized([122., 25.], Label::new("Scan workers").halign(Align::Min));
+        for (n, mode) in [
+            (0, "Auto"),
+            (1, "1"),
+            (2, "2"),
+            (4, "4"),
+            (8, "8"),
+            (16, "16"),
+        ] {
+            ui.selectable_value(&mut draft.threads, n, mode);
+        }
+    });
+    ui.label("Excluded names and paths");
+    ui.add(
+        TextEdit::multiline(&mut draft.exclusions)
+            .desired_rows(3)
+            .desired_width(f32::INFINITY)
+            .hint_text("node_modules\n*.tmp\nProjects/cache")
+            .char_limit(8192)
+            .margin(7),
+    );
+    subtitle(
+        ui,
+        "One pattern per line. Names match anywhere. Paths with / start at the scan root. Changes apply on the next scan.",
+    );
+    ui.add_space(2.);
+}
+
+impl App {
+    fn summary(&self, ui: &mut Ui, index: &Index) {
+        let tree = &index.tree;
+        let root = tree[ROOT];
+        let omitted = tree.omissions();
+        path_block(ui, tree.root());
+        section(ui, "Entire scan");
+        field(
+            ui,
+            "Time",
+            format!("{:.3} seconds", self.elapsed.as_secs_f64()),
+        );
+        field(
+            ui,
+            "Contents",
+            format!(
+                "{} files and {} folders",
+                number(root.files()),
+                number(root.folders())
+            ),
+        );
+        field(
+            ui,
+            "Logical size",
+            format!("{} bytes", number(root.size(Metric::Logical))),
+        );
+        field(
+            ui,
+            "On disk",
+            format!("{} bytes", number(root.size(Metric::Allocated))),
+        );
+        field(ui, "Extra hard links", number(tree.aliases()));
+        field(ui, "Estimated sizes", number(tree.estimates()));
+        subtitle(
+            ui,
+            "Logical size counts each name. On disk counts shared allocations once. These numbers can differ from space freed.",
+        );
+        ui.separator();
+        section(ui, "Skipped items");
+        field(ui, "Excluded", number(omitted.excluded));
+        field(ui, "Links and mounts", number(omitted.links));
+        field(ui, "Read errors", number(omitted.errors));
+        subtitle(
+            ui,
+            "Linked folders, reparse points and special files are skipped. Permission errors leave the affected folder incomplete.",
+        );
+        if !tree.patterns().is_empty() {
+            subtitle(
+                ui,
+                &format!("Exclusions in this scan: {}", tree.patterns().join(", ")),
+            );
+        }
+        if !tree.problems().is_empty() {
+            ui.add_space(3.);
+            section(ui, "Read errors");
+            for issue in tree.problems() {
+                ui.separator();
+                ui.label(
+                    RichText::new(display_name(
+                        &UserPath(&tree.problem_path(issue)).to_string(),
+                    ))
+                    .font(bold(12.5)),
+                );
+                subtitle(ui, &issue.message);
+            }
+            if omitted.errors > tree.problems().len() as u64 {
+                subtitle(ui, "Only a sample of the errors is shown.");
+            }
+        }
+    }
+
+    fn details(&self, ui: &mut Ui, index: &Index, id: Item) {
+        let node = index.tree[id];
+        path_block(ui, &index.tree.path(id));
+        field(ui, "Kind", if node.is_dir() { "Folder" } else { "File" });
+        field(
+            ui,
+            "Logical size",
+            format!("{} bytes", number(node.size(Metric::Logical))),
+        );
+        field(
+            ui,
+            "On disk",
+            format!("{} bytes", number(node.size(Metric::Allocated))),
+        );
+        field(ui, "Share of folder", percent(index.share(id)));
+        field(ui, "Modified", self.format_date(node.modified()));
+        if node.is_dir() {
+            field(ui, "Files", number(node.files()));
+            field(ui, "Folders", number(node.folders()));
+        }
+        if node.is_alias() {
+            subtitle(
+                ui,
+                "This hard link shares its allocation with a name elsewhere in the scan. The other name carries the on-disk size.",
+            );
+        } else if node.is_linked() {
+            subtitle(
+                ui,
+                "This item has other names in the scan. Its space is counted here once.",
+            );
+        }
+        if node.partial() {
+            ui.colored_label(
+                Colors::of(ui).warn,
+                "This folder includes skipped items. Cleanup is disabled.",
+            );
+        }
+        if node.estimated() {
+            subtitle(
+                ui,
+                "Logical sizes were substituted for unavailable allocation data.",
+            );
+        }
+    }
+
+    fn review(&self, ui: &mut Ui, index: &Index, id: Item) {
+        let tree = &index.tree;
+        let node = tree[id];
+        if node.is_dir() {
+            ui.label(format!(
+                "Move this folder and all {} files and {} subfolders inside it?",
+                number(node.files()),
+                number(node.folders())
+            ));
+        } else {
+            ui.label("Move this file out of its current folder?");
+        }
+        path_block(ui, &tree.path(id));
+        field(
+            ui,
+            "Logical size",
+            self.prefs.bytes(node.size(Metric::Logical)),
+        );
+        field(
+            ui,
+            "On disk",
+            self.prefs.bytes(node.size(Metric::Allocated)),
+        );
+        if node.is_linked() {
+            ui.colored_label(
+                Colors::of(ui).warn,
+                "This file has other names. Moving it may free no space.",
+            );
+        }
+        subtitle(
+            ui,
+            if cfg!(windows) {
+                "Restore it from the Recycle Bin if needed. Diskglint won’t permanently delete it if recycling is unavailable."
+            } else {
+                "You can recover it from Trash. Diskglint won’t permanently delete it if Trash is unavailable."
+            },
+        );
+    }
+
+    fn dialog_body(&self, ui: &mut Ui, dialog: &mut Dialog) {
+        let index = self.data.as_ref().map(|data| &data.index);
+        match dialog {
+            Dialog::Preferences(draft, _) => settings(ui, draft),
+            Dialog::Issues => {
+                if let Some(index) = index {
+                    self.summary(ui, index);
+                }
+            }
+            Dialog::Details(id) => {
+                if let Some(index) = index {
+                    self.details(ui, index, *id);
+                }
+            }
+            Dialog::Confirm(id) => {
+                if let Some(index) = index {
+                    self.review(ui, index, *id);
+                }
+            }
+            Dialog::Help => shortcuts(ui),
+            Dialog::Error(e) => {
+                ui.label(e.as_str());
+                subtitle(
+                    ui,
+                    "Check that the location is available and you have access, then try again.",
+                );
+            }
+        }
+    }
+
+    fn dialog_actions(&mut self, ctx: &Context, dialog: &mut Dialog) -> bool {
+        match dialog {
+            Dialog::Preferences(draft, error) => {
+                if let Err(e) = draft.options().validate() {
+                    *error = Some(format!("Invalid exclusion. {e}"));
+                    return false;
+                }
+                let changed = self.prefs.options().patterns != draft.options().patterns;
+                self.prefs = draft.clone();
+                self.workers.save(&self.prefs);
+                theme::apply(ctx, &self.prefs);
+                if changed && self.data.is_some() {
+                    self.toast("Exclusions saved. Rescan to apply them.");
+                }
+                self.map = map::Treemap::default();
+            }
+            Dialog::Confirm(id) => {
+                if let Some(data) = self.data.clone() {
+                    self.start(Target::Recycle { data, id: *id });
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    pub(super) fn dialogs(&mut self, ctx: &Context) {
+        let Some(mut dialog) = self.dialog.take() else {
+            return;
+        };
+        let title = match dialog {
+            Dialog::Preferences(..) => "Preferences",
+            Dialog::Issues => "Scan details",
+            Dialog::Confirm(_) => native::TRASH,
+            Dialog::Details(_) => "Item details",
+            Dialog::Help => "Using Diskglint",
+            Dialog::Error(_) => "Couldn’t finish this operation",
+        };
+        let style = ctx.global_style();
+        let frame = Frame::popup(&style).inner_margin(21).corner_radius(10.);
+        let result = Modal::new(Id::unique(("dialog", title)))
+            .frame(frame)
+            .show(ctx, |ui| {
+                let p = Colors::of(ui);
+                let w = (ctx.content_rect().width() - 86.).clamp(290., 484.);
+                ui.set_width(w);
+                ui.spacing_mut().item_spacing.y = 6.;
+                let (header, _) = ui.allocate_exact_size(vec2(w, 29.), Sense::hover());
+                label(ui, header, title, bold(19.), p.ink, Align::Min);
+                let close = button(
+                    ui,
+                    slot(header.right() - 28., header.top(), 28., 28.),
+                    "close",
+                    icon::X,
+                    "",
+                    "Close",
+                    Kind::Plain,
+                );
+                ui.add_space(4.);
+                let has_error = matches!(dialog, Dialog::Preferences(_, Some(_)));
+                let reserve = if has_error { 238. } else { 192. };
+                let space = (ctx.content_rect().height() - reserve).max(110.);
+                ScrollArea::vertical()
+                    .id_salt(("body", title))
+                    .auto_shrink([false, true])
+                    .max_height(space)
+                    .show(ui, |ui| {
+                        ui.set_width(w);
+                        self.dialog_body(ui, &mut dialog);
+                    });
+                if let Dialog::Preferences(_, Some(message)) = &dialog {
+                    ui.add(Label::new(RichText::new(message).color(p.warn)).truncate())
+                        .on_hover_text(message);
+                }
+                let (primary, cancel, kind) = match &dialog {
+                    Dialog::Preferences(..) => ("Save", true, Kind::Primary),
+                    Dialog::Confirm(_) => (native::TRASH, true, Kind::Danger),
+                    _ => ("Done", false, Kind::Primary),
+                };
+                let (yes, no) = buttons(ui, primary, cancel, kind);
+                (yes, no || close.clicked())
+            });
+        let (accept, dismiss) = result.inner;
+        if !(dismiss || result.should_close() || accept && self.dialog_actions(ctx, &mut dialog)) {
+            self.dialog = Some(dialog);
+        }
+    }
+}
+
+fn shortcuts(ui: &mut Ui) {
+    ui.label(format!(
+        "Diskglint {}  ·  Open source under the MIT license",
+        env!("CARGO_PKG_VERSION")
+    ));
+    subtitle(
+        ui,
+        "Click a tile to locate it in the tree. Double-click a folder or scroll over the map to zoom. Choose By folder to switch to a map of file types. Right-click a row or tile for file actions.",
+    );
+    subtitle(
+        ui,
+        "Area represents the selected size. Color identifies file type. Share uses the current folder total. Open Scan details to review skipped items.",
+    );
+    section(ui, "Keyboard shortcuts");
+    for (keys, what) in [
+        ("Ctrl+O", "Choose a drive or folder"),
+        ("Ctrl+F", "Find by name"),
+        ("F5 / Ctrl+R", "Rescan the full location"),
+        ("Up / Down", "Select a row"),
+        ("Left / Right", "Collapse or expand a folder"),
+        ("Enter", "Zoom to folder or reveal file"),
+        ("Space", "Inspect details"),
+        ("Alt+Left / Right", "Back or forward"),
+        ("Alt+Up", "Go to parent"),
+        ("Ctrl+C", "Copy selected path"),
+        ("Ctrl+E", "Export current folder to CSV"),
+        ("Ctrl+,", "Preferences"),
+        ("Esc", "Clear filters, close or cancel"),
+        ("Delete", "Review before moving to trash"),
+    ] {
+        let shortcut = if cfg!(target_os = "macos") {
+            keys.replace("Ctrl+", "Cmd+")
+                .replace("Alt+", "Option+")
+                .replace("Delete", "Cmd+Backspace")
+        } else {
+            keys.into()
+        };
+        field(ui, &shortcut, what);
+    }
+}

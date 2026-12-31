@@ -1,0 +1,925 @@
+use super::*;
+use diskglint_engine::{Category, FileType, Index};
+
+#[derive(Clone, Copy)]
+struct Columns {
+    name: f32,
+    size: f32,
+    share: f32,
+    files: f32,
+    modified: f32,
+    end: f32,
+}
+impl Columns {
+    fn new(r: Rect, show_count: bool) -> Self {
+        let end = r.right() - 17.;
+        let modified = if r.width() > 735. { end - 118. } else { end };
+        let files = if show_count && r.width() > 556. {
+            modified - 84.
+        } else {
+            modified
+        };
+        let share = files - (r.width() * 0.21).clamp(105., 195.);
+        let size = share - 99.;
+        Self {
+            name: r.left() + 15.,
+            size,
+            share,
+            files,
+            modified,
+            end,
+        }
+    }
+    fn slice(&self, r: Rect, col: Column) -> Rect {
+        let (a, b) = match col {
+            Column::Name => (self.name, self.size),
+            Column::Size => (self.size, self.share),
+            Column::Files => (self.files, self.modified),
+            Column::Modified => (self.modified, self.end),
+        };
+        slot(a, r.top(), (b - a - 5.).max(0.), r.height())
+    }
+    fn share_rect(&self, r: Rect) -> Rect {
+        slot(
+            self.share + 13.,
+            r.top(),
+            self.files - self.share - 18.,
+            r.height(),
+        )
+    }
+}
+
+fn split(ui: &Ui, r: Rect, horizontal: bool) -> Response {
+    let p = Colors::of(ui);
+    let response = ui
+        .interact(r, ui.scope_id().with(("split", horizontal)), Sense::drag())
+        .on_hover_cursor(if horizontal {
+            CursorIcon::ResizeVertical
+        } else {
+            CursorIcon::ResizeHorizontal
+        });
+    response.widget_info(|| {
+        WidgetInfo::labeled(
+            Role::Splitter,
+            true,
+            if horizontal {
+                "Resize treemap"
+            } else {
+                "Resize file types"
+            },
+        )
+    });
+    let hot = response.hovered() || response.dragged();
+    let color = if hot { p.accent } else { p.edge };
+    if horizontal {
+        hline(ui, r.left(), r.right(), r.center().y, color);
+        ui.painter()
+            .rect_filled(Rect::from_center_size(r.center(), vec2(36., 3.)), 1., color);
+    } else {
+        vline(ui, r.center().x, r.top(), r.bottom(), color);
+        ui.painter()
+            .rect_filled(Rect::from_center_size(r.center(), vec2(3., 30.)), 1., color);
+    }
+    response
+}
+
+fn type_icon(ty: &FileType) -> &'static str {
+    match ty.category {
+        Category::Video => icon::FILE_VIDEO,
+        Category::Images => icon::FILE_IMAGE,
+        Category::Audio => icon::FILE_AUDIO,
+        Category::Archives => icon::FILE_ARCHIVE,
+        Category::Apps => icon::APP_WINDOW,
+        Category::Code => icon::FILE_CODE,
+        Category::Documents => icon::FILE_TEXT,
+        Category::Other => icon::FILE,
+    }
+}
+
+impl App {
+    pub(super) fn panels(&mut self, ui: &mut Ui, area: Rect, data: &Data) {
+        let (x, y, w, h) = (area.left(), area.top(), area.width(), area.height());
+        let mut top = area;
+        let mut table_split = None;
+        if self.prefs.show_map {
+            let cut = if self.map_max {
+                0.
+            } else {
+                (h * (1. - self.prefs.map_ratio))
+                    .round()
+                    .clamp(177., (h - 116.).max(177.))
+            };
+            top.set_height(cut);
+            let map = slot(x, y + cut, w, h - cut);
+            self.treemap(ui, map, data);
+            if !self.map_max {
+                table_split = Some(slot(x, y + cut - 3., w, 6.));
+            }
+        }
+        if !self.map_max {
+            let mut left = top;
+            let mut divider = None;
+            if self.prefs.show_types && w >= 710. {
+                let right_w = (w * self.prefs.types_ratio)
+                    .round()
+                    .clamp(231., (w - 474.).max(231.));
+                left.max.x = top.right() - right_w;
+                let right = slot(left.right() + 1., y, right_w - 1., top.height());
+                self.types(ui, right, data);
+                divider = Some(slot(left.right() - 3., y, 6., top.height()));
+            }
+            self.table(ui, left, data);
+            if let Some(r) = divider {
+                let s = split(ui, r, false);
+                if s.dragged()
+                    && let Some(p) = s.interact_pointer_pos()
+                {
+                    self.prefs.types_ratio = ((area.right() - p.x) / w).clamp(0.15, 0.6);
+                }
+                if s.drag_stopped() {
+                    self.workers.save(&self.prefs);
+                }
+            }
+        }
+        if let Some(r) = table_split {
+            let s = split(ui, r, true);
+            if s.dragged()
+                && let Some(p) = s.interact_pointer_pos()
+            {
+                self.prefs.map_ratio = ((area.bottom() - p.y) / h).clamp(0.1, 0.85);
+            }
+            if s.drag_stopped() {
+                self.workers.save(&self.prefs);
+            }
+        }
+    }
+
+    fn table(&mut self, ui: &mut Ui, r: Rect, data: &Data) {
+        let p = Colors::of(ui);
+        let x = r.left();
+        let y = r.top();
+        let w = r.width();
+        let compact = w < 619.;
+        let mut at = x + 9.;
+        for (view, title, mark, width) in [
+            (View::Tree, "Tree", icon::TREE_STRUCTURE, 85.),
+            (View::Files, "Largest files", icon::FILE, 128.),
+            (View::Folders, "Largest folders", icon::FOLDER, 148.),
+        ] {
+            let wide = if compact { width - 28. } else { width };
+            let hit = button(
+                ui,
+                slot(at, y, wide, 43.),
+                ("tab", title),
+                if compact { "" } else { mark },
+                title,
+                "",
+                Kind::Tab(self.query.view == view),
+            );
+            if hit.clicked() {
+                self.query.view = view;
+                if view == View::Folders {
+                    self.query.extension = None;
+                }
+                self.query.ascending = false;
+                self.query.column = Column::Size;
+                self.scroll_to = Some(self.selected);
+                self.update_view(true);
+            }
+            at += wide + 1.;
+        }
+        let mode = slot(r.right() - 163., y + 7., 149., 29.);
+        ui.painter().rect_filled(mode, 6., p.muted);
+        for (i, met) in [Metric::Logical, Metric::Allocated].into_iter().enumerate() {
+            let bounds = slot(mode.left() + 2. + i as f32 * 73., mode.top() + 2., 72., 25.);
+            let s = met == self.prefs.metric;
+            let resp = button(
+                ui,
+                bounds,
+                ("metric", i),
+                "",
+                met.label(),
+                if i == 0 {
+                    "Count each file’s logical length"
+                } else {
+                    "Count allocated space once per file identity"
+                },
+                if s { Kind::Active } else { Kind::Plain },
+            );
+            if resp.clicked() {
+                self.metric(met);
+            }
+        }
+        let mut top = y + 43.;
+        hline(ui, x, r.right(), top, p.line);
+        if self.query.filtered() {
+            let strip = slot(x, top, w, 32.);
+            ui.painter()
+                .rect_filled(strip, 0., blend(p.paper, p.selected, 0.52));
+            let mut details = vec![];
+            if let Some(ref ext) = self.query.extension {
+                details.push(if ext.is_empty() {
+                    "No extension".into()
+                } else {
+                    format!(".{ext}")
+                });
+            }
+            if self.query.minimum > 0 {
+                details.push(format!("≥ {}", self.prefs.bytes(self.query.minimum)));
+            }
+            let count = data.list.rows.len();
+            details.push(if self.requested.is_some() || self.delay.is_some() {
+                "Updating…".into()
+            } else {
+                format!(
+                    "{} {}",
+                    number(count as u64),
+                    if count == 1 { "match" } else { "matches" }
+                )
+            });
+            glyph(ui, pos2(x + 24., top + 16.), icon::FUNNEL, 15., p.accent);
+            label(
+                ui,
+                slot(x + 41., top, w - 156., 32.),
+                details.join("   ·   "),
+                bold(12.5),
+                p.accent,
+                Align::Min,
+            );
+            if button(
+                ui,
+                slot(r.right() - 103., top + 2., 92., 28.),
+                "clear filter",
+                icon::X,
+                "Clear",
+                "Clear filters (Esc)",
+                Kind::Plain,
+            )
+            .clicked()
+            {
+                self.clear();
+            }
+            top += 32.;
+        }
+        let header = slot(x, top, w, 29.);
+        ui.painter().rect_filled(header, 0., p.base);
+        hline(ui, x, r.right(), header.bottom(), p.line);
+        let cols = Columns::new(r, self.query.view != View::Files);
+        for (col, title) in [
+            (Column::Name, "Name"),
+            (Column::Size, "Size"),
+            (Column::Files, "Files"),
+            (Column::Modified, "Modified"),
+        ] {
+            let cell = cols.slice(header, col);
+            if cell.width() < 10. {
+                continue;
+            }
+            let resp = ui
+                .interact(cell, ui.scope_id().with(("sort", title)), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand);
+            let current = col == self.query.column;
+            let sort_label = if current {
+                if self.query.ascending {
+                    "ascending"
+                } else {
+                    "descending"
+                }
+            } else {
+                ""
+            };
+            resp.widget_info(|| {
+                WidgetInfo::labeled(Role::Button, true, format!("Sort by {title} {sort_label}"))
+            });
+            if resp.clicked() {
+                self.query.sort(col);
+                self.scroll_to = Some(self.selected);
+                self.update_view(true);
+            }
+            if resp.hovered() {
+                ui.painter().rect_filled(cell, 3., p.hover);
+            }
+            let mut rect = cell;
+            if current {
+                let cx = if col == Column::Name {
+                    cell.left() + 46.
+                } else {
+                    cell.right() - 6.
+                };
+                glyph(
+                    ui,
+                    pos2(cx, cell.center().y),
+                    if self.query.ascending {
+                        icon::CARET_UP
+                    } else {
+                        icon::CARET_DOWN
+                    },
+                    12.,
+                    p.accent,
+                );
+                if col != Column::Name {
+                    rect.max.x -= 15.;
+                }
+            }
+            label(
+                ui,
+                rect,
+                title,
+                bold(12.),
+                if current { p.accent } else { p.dim },
+                if col == Column::Name {
+                    Align::Min
+                } else {
+                    Align::Max
+                },
+            );
+            focus(ui, &resp);
+        }
+        label(
+            ui,
+            cols.share_rect(header),
+            "Share",
+            bold(12.),
+            p.dim,
+            Align::Max,
+        );
+        let main = slot(
+            x,
+            header.bottom(),
+            w,
+            (r.bottom() - header.bottom()).max(0.),
+        );
+        let mut rows = child(ui, "listing", main);
+        rows.spacing_mut().item_spacing.y = 0.;
+        let height = if self.prefs.compact { 24. } else { 30. };
+        let mut scroll = ScrollArea::vertical()
+            .id_salt("tree scroll")
+            .auto_shrink([false, false]);
+        if self.requested.is_none() {
+            if self.scroll_top {
+                scroll = scroll.vertical_scroll_offset(0.);
+                self.scroll_top = false;
+            }
+            if let Some(id) = self.scroll_to.take()
+                && let Some(at) = data.list.position(id)
+            {
+                scroll = scroll.vertical_scroll_offset(
+                    ((at as f32 + 0.5) * height - main.height() * 0.5).max(0.),
+                );
+            }
+        }
+        if data.list.rows.is_empty() {
+            let msg = if data.list.query.filtered() {
+                "No matches in this folder"
+            } else if self.query.view == View::Folders {
+                "No subfolders here"
+            } else if data.index.tree[data.index.scope].partial() {
+                "No readable items. See scan details."
+            } else {
+                "This folder is empty"
+            };
+            label(&rows, main, msg, regular(14.), p.dim, Align::Center);
+        } else {
+            scroll.show_rows(&mut rows, height, data.list.rows.len(), |ui, range| {
+                for row in range {
+                    let (rect, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
+                    self.item(ui, rect, data, cols, row);
+                }
+            });
+        }
+    }
+
+    fn item(&mut self, ui: &mut Ui, r: Rect, data: &Data, cols: Columns, row: usize) {
+        let p = Colors::of(ui);
+        let index = &data.index;
+        let tree = &index.tree;
+        let id = data.list.rows[row];
+        let node = tree[id];
+        let selected = id == self.selected;
+        let name = display_name(&tree.name(id));
+        let q = &data.list.query;
+        let size = self.prefs.bytes(index.size(id));
+        let share = index.share(id);
+        let hot = ui.interact(r, ui.scope_id().with(("node", id)), Sense::click());
+        hot.widget_info(|| {
+            WidgetInfo::selected(
+                Role::ListBoxOption,
+                true,
+                selected,
+                format!(
+                    "{name}, {}, {size}, {}",
+                    if node.is_dir() { "folder" } else { "file" },
+                    percent(share)
+                ),
+            )
+        });
+        let mut name_rect = cols.slice(r, Column::Name);
+        let depth = (data.list.depth(row) as f32 * 17.).min((name_rect.width() - 93.).max(0.));
+        let caret = slot(name_rect.left() + depth - 5., r.top(), 21., r.height());
+        let expands = node.is_dir() && !node.children().is_empty() && q.nested();
+        let on_caret = expands
+            && hot
+                .interact_pointer_pos()
+                .is_some_and(|point| caret.contains(point));
+        if hot.secondary_clicked() {
+            self.selected = id;
+        }
+        if hot.clicked() {
+            self.select(id, false);
+            if on_caret {
+                self.toggle(id);
+            } else if hot.double_clicked() {
+                if node.is_dir() {
+                    self.navigate(id, true);
+                } else {
+                    self.reveal(id);
+                }
+            }
+        }
+        if hot.hovered() {
+            self.row_hover = Some(id);
+        }
+        if selected || hot.hovered() || Some(id) == self.hover {
+            ui.painter()
+                .rect_filled(r, 0., if selected { p.selected } else { p.hover });
+            if selected {
+                ui.painter()
+                    .rect_filled(slot(r.left(), r.top(), 3., r.height()), 0., p.accent);
+            }
+        }
+        let expanded = q.expanded.contains(&id);
+        if expands {
+            if hot.hovered() && ui.rect_contains_pointer(caret) {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            }
+            glyph(
+                ui,
+                caret.center(),
+                if expanded {
+                    icon::CARET_DOWN
+                } else {
+                    icon::CARET_RIGHT
+                },
+                13.,
+                p.dim,
+            );
+        }
+        let mark = pos2(
+            if q.nested() {
+                caret.right() + 12.
+            } else {
+                name_rect.left() + 10.
+            },
+            r.center().y,
+        );
+        if node.is_dir() {
+            folder(ui, mark, expanded && q.nested());
+        } else if let Some(ty) = index.file_type(id) {
+            let color = if p.dark {
+                type_color(ty)
+            } else {
+                blend(type_color(ty), rgb(0x0f2244), 0.25)
+            };
+            glyph(ui, mark, type_icon(ty), 17., color);
+        }
+        name_rect.min.x = mark.x + 16.;
+        let flag = if node.partial() {
+            Some((icon::WARNING_CIRCLE, p.warn))
+        } else if node.is_linked() {
+            Some((icon::LINK, p.dim))
+        } else if node.estimated() {
+            Some((icon::INFO, p.dim))
+        } else {
+            None
+        };
+        if let Some((icon, color)) = flag {
+            name_rect.max.x -= 18.;
+            glyph(
+                ui,
+                pos2(name_rect.right() + 8., r.center().y),
+                icon,
+                15.,
+                color,
+            );
+        }
+        if !q.nested() && node.parent() != index.scope {
+            let title_width = ui
+                .painter()
+                .layout_no_wrap(name.clone(), regular(13.5), p.ink)
+                .size()
+                .x;
+            if name_rect.width() - title_width > 76. {
+                let mut path = name_rect;
+                path.min.x += title_width + 13.;
+                label(
+                    ui,
+                    path,
+                    display_name(&tree.name(node.parent())),
+                    regular(12.),
+                    p.dim,
+                    Align::Min,
+                );
+            }
+        }
+        label(
+            ui,
+            name_rect,
+            name,
+            if selected { bold(13.5) } else { regular(13.5) },
+            p.ink,
+            Align::Min,
+        );
+        label(
+            ui,
+            cols.slice(r, Column::Size),
+            size,
+            bold(13.),
+            p.ink,
+            Align::Max,
+        );
+        let percent_cell = cols.share_rect(r);
+        if percent_cell.width() > 88. {
+            let bar = slot(
+                percent_cell.left(),
+                r.center().y - 3.,
+                percent_cell.width() - 61.,
+                6.,
+            );
+            let color = index.file_type(id).map(type_color).unwrap_or(if p.dark {
+                rgb(0x749df0)
+            } else {
+                rgb(0x5588ed)
+            });
+            ui.painter().rect_filled(
+                bar,
+                2.,
+                if selected {
+                    blend(p.selected, p.paper, 0.4)
+                } else {
+                    p.line
+                },
+            );
+            let fill = if share > 0. {
+                (bar.width() * share as f32).max(1.)
+            } else {
+                0.
+            };
+            ui.painter()
+                .rect_filled(slot(bar.left(), bar.top(), fill, bar.height()), 2., color);
+        }
+        label(
+            ui,
+            percent_cell,
+            percent(share),
+            regular(13.),
+            p.ink,
+            Align::Max,
+        );
+        if node.is_dir() {
+            label(
+                ui,
+                cols.slice(r, Column::Files),
+                number(node.files()),
+                regular(13.),
+                p.dim,
+                Align::Max,
+            );
+        }
+        if cols.modified != cols.end {
+            label(
+                ui,
+                cols.slice(r, Column::Modified),
+                self.format_date(node.modified()),
+                regular(12.5),
+                p.dim,
+                Align::Max,
+            );
+        }
+        focus(ui, &hot);
+        self.context(&hot, id, data);
+        if !hot.context_menu_opened() {
+            hot.on_hover_ui_at_pointer(|ui| self.hover_card(ui, index, id));
+        }
+    }
+
+    pub(super) fn hover_card(&self, ui: &mut Ui, index: &Index, id: Item) {
+        let node = index.tree[id];
+        let p = Colors::of(ui);
+        ui.set_max_width(410.);
+        ui.label(RichText::new(display_name(&index.tree.name(id))).font(bold(14.)));
+        ui.label(
+            RichText::new(display_name(&UserPath(&index.tree.path(id)).to_string()))
+                .size(12.)
+                .color(p.dim),
+        )
+        .on_hover_cursor(CursorIcon::Default);
+        ui.separator();
+        ui.label(format!(
+            "{} logical   ·   {} on disk   ·   {} of folder",
+            self.prefs.bytes(node.size(Metric::Logical)),
+            self.prefs.bytes(node.size(Metric::Allocated)),
+            percent(index.share(id))
+        ));
+        if node.is_dir() {
+            ui.label(format!(
+                "{} files   ·   {} folders",
+                number(node.files()),
+                number(node.folders())
+            ));
+        }
+        if node.is_alias() {
+            ui.label("Shared allocation counted at another hard link.");
+        } else if node.is_linked() {
+            ui.label("Allocation shared with another name.");
+        }
+        if node.estimated() {
+            ui.label("Some on-disk sizes use logical bytes.");
+        }
+        if node.partial() {
+            ui.colored_label(p.warn, "Some items were skipped. See scan details.");
+        }
+    }
+
+    fn types(&mut self, ui: &mut Ui, r: Rect, data: &Data) {
+        let p = Colors::of(ui);
+        let index = &data.index;
+        let (x, y, w) = (r.left(), r.top(), r.width());
+        let end = r.right() - 17.;
+        let percent_x = if w > 321. { end - 64. } else { end };
+        let size_x = percent_x - 81.;
+        let count_x = if w > 275. { size_x - 61. } else { size_x };
+        let title = slot(x + 16., y, w - 85., 43.);
+        label(ui, title, "File types", bold(14.), p.ink, Align::Min);
+        if self.query.extension.is_some() {
+            if button(
+                ui,
+                slot(end - 66., y + 7., 70., 29.),
+                "types reset",
+                "",
+                "Clear",
+                "Show all file types",
+                Kind::Plain,
+            )
+            .clicked()
+            {
+                self.query.extension = None;
+                self.update_view(true);
+            }
+        } else {
+            label(
+                ui,
+                slot(end - 56., y, 56., 43.),
+                number(index.types.len() as u64),
+                regular(12.5),
+                p.dim,
+                Align::Max,
+            );
+        }
+        let hdr = slot(x, y + 43., w, 29.);
+        ui.painter().rect_filled(hdr, 0., p.base);
+        hline(ui, x, r.right(), hdr.top(), p.line);
+        hline(ui, x, r.right(), hdr.bottom(), p.line);
+        for (l, right, text) in [
+            (x + 16., count_x, "Extension"),
+            (count_x, size_x, "Files"),
+            (size_x, percent_x, "Size"),
+            (percent_x, end, "Share"),
+        ] {
+            if right > l {
+                label(
+                    ui,
+                    slot(l, hdr.top(), right - l, hdr.height()),
+                    text,
+                    bold(12.),
+                    p.dim,
+                    if text == "Extension" {
+                        Align::Min
+                    } else {
+                        Align::Max
+                    },
+                );
+            }
+        }
+        let bound = slot(x, hdr.bottom(), w, r.bottom() - hdr.bottom());
+        let mut body = child(ui, "extensions", bound);
+        body.spacing_mut().item_spacing.y = 0.;
+        let height = if self.prefs.compact { 24. } else { 30. };
+        let selected = index.file_type(self.selected);
+        if index.types.is_empty() {
+            label(&body, bound, "No files", regular(13.), p.dim, Align::Center);
+        }
+        let mut scroll = ScrollArea::vertical()
+            .id_salt("types")
+            .auto_shrink([false, false]);
+        if self.last_type_selection != Some(self.selected) && self.requested.is_none() {
+            self.last_type_selection = Some(self.selected);
+            if let Some(pos) = index.type_row(self.selected) {
+                self.type_jump = Some(pos);
+            }
+        }
+        if let Some(pos) = self.type_jump.take()
+            && (!self.visible_types.contains(&pos) || pos == 0)
+        {
+            scroll = scroll.vertical_scroll_offset(
+                ((pos as f32 + 0.5) * height - bound.height() / 2.).max(0.),
+            );
+        }
+        scroll.show_rows(&mut body, height, index.type_order.len(), |ui, range| {
+            self.visible_types = range.clone();
+            for row in range {
+                let kind = index.type_order[row];
+                let ty = &index.types[kind];
+                let (area, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
+                let resp = ui
+                    .interact(area, ui.scope_id().with(("ext", kind)), Sense::click())
+                    .on_hover_cursor(CursorIcon::PointingHand);
+                let active = self.query.extension.as_ref() == Some(&ty.extension);
+                let related = selected.is_some_and(|selected| std::ptr::eq(selected, ty));
+                resp.widget_info(|| {
+                    WidgetInfo::selected(
+                        Role::ListBoxOption,
+                        true,
+                        active,
+                        format!(
+                            "{}, {} files, {}",
+                            ty.label(),
+                            number(ty.count),
+                            self.prefs.bytes(ty.bytes)
+                        ),
+                    )
+                });
+                if active || related || resp.hovered() {
+                    ui.painter().rect_filled(
+                        area,
+                        0.,
+                        if active || related {
+                            p.selected
+                        } else {
+                            p.hover
+                        },
+                    );
+                }
+                ui.painter().rect_filled(
+                    slot(x + 16., area.center().y - 5.5, 11., 11.),
+                    2.,
+                    type_color(ty),
+                );
+                let cell = |l: f32, right: f32| slot(l, area.top(), (right - l).max(0.), height);
+                label(
+                    ui,
+                    cell(x + 36., count_x - 2.),
+                    ty.label(),
+                    regular(13.),
+                    p.ink,
+                    Align::Min,
+                );
+                if count_x != size_x {
+                    label(
+                        ui,
+                        cell(count_x, size_x),
+                        number(ty.count),
+                        regular(12.5),
+                        p.dim,
+                        Align::Max,
+                    );
+                }
+                label(
+                    ui,
+                    cell(size_x, percent_x),
+                    self.prefs.bytes(ty.bytes),
+                    bold(12.5),
+                    p.ink,
+                    Align::Max,
+                );
+                if percent_x != end {
+                    label(
+                        ui,
+                        cell(percent_x, end),
+                        percent(ty.bytes as f64 / index.size(index.scope).max(1) as f64),
+                        regular(12.5),
+                        p.dim,
+                        Align::Max,
+                    );
+                }
+                focus(ui, &resp);
+                if resp.clicked() {
+                    self.filter_type(&ty.extension, index.scope);
+                }
+                resp.on_hover_text(format!(
+                    "{}  ·  {}  ·  Click to filter",
+                    ty.label(),
+                    ty.category.label()
+                ));
+            }
+        });
+    }
+
+    pub(super) fn status(&mut self, ui: &Ui, r: Rect, data: &Data) {
+        let p = Colors::of(ui);
+        let tree = &data.index.tree;
+        let scope = data.index.scope;
+        let total = tree[scope];
+        let selected = self.hover.unwrap_or(self.selected);
+        let y = r.top();
+        ui.painter().rect_filled(r, 0., p.base);
+        hline(ui, r.left(), r.right(), y, p.edge);
+        let mut x = r.left() + 14.;
+        let issue = tree.omissions().total();
+        let text = if self.requested.is_some() {
+            "Updating…".into()
+        } else if issue > 0 {
+            format!("{} skipped", number(issue))
+        } else if self.elapsed.as_millis() < 1000 {
+            format!("{} ms", self.elapsed.as_millis())
+        } else {
+            format!("{:.1} s", self.elapsed.as_secs_f64())
+        };
+        let w = ui
+            .painter()
+            .layout_no_wrap(text.clone(), regular(12.), p.dim)
+            .size()
+            .x
+            + 29.;
+        let detail = slot(x - 4., y + 2., w, 26.);
+        let response = ui
+            .interact(detail, ui.scope_id().with("scan details"), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| {
+            WidgetInfo::labeled(Role::Button, true, format!("Scan details, {text}"))
+        });
+        if response.clicked() {
+            self.dialog = Some(Dialog::Issues);
+        }
+        if response.hovered() {
+            ui.painter().rect_filled(detail, 4., p.hover);
+        }
+        focus(ui, &response);
+        response.on_hover_text("Scan details and skipped items");
+        glyph(
+            ui,
+            pos2(x + 6., r.center().y),
+            if issue == 0 {
+                icon::CHECK_CIRCLE
+            } else {
+                icon::WARNING_CIRCLE
+            },
+            16.,
+            if issue == 0 { p.green } else { p.warn },
+        );
+        label(
+            ui,
+            slot(x + 19., y, w - 21., r.height()),
+            text,
+            regular(12.),
+            if issue == 0 { p.dim } else { p.warn },
+            Align::Min,
+        );
+        x += w + 8.;
+        vline(ui, x, y + 8., r.bottom() - 8., p.edge);
+        x += 12.;
+        let stats = format!(
+            "{} files   ·   {} folders   ·   {} {}",
+            number(total.files()),
+            number(total.folders()),
+            self.prefs.bytes(data.index.size(scope)),
+            data.index.metric.label().to_lowercase()
+        );
+        let sw = ui
+            .painter()
+            .layout_no_wrap(stats.clone(), regular(12.), p.dim)
+            .size()
+            .x
+            + 8.;
+        let right = r.right() - 16.;
+        label(
+            ui,
+            slot(right - sw, y, sw, r.height()),
+            stats,
+            regular(12.),
+            p.dim,
+            Align::Max,
+        );
+        let name = if selected == scope {
+            format!(
+                "{}   ·   {} on disk",
+                display_name(&tree.name(scope)),
+                self.prefs.bytes(total.size(Metric::Allocated))
+            )
+        } else {
+            format!(
+                "{}   ·   {}   ·   {}",
+                display_name(&tree.name(selected)),
+                self.prefs.bytes(data.index.size(selected)),
+                percent(data.index.share(selected))
+            )
+        };
+        label(
+            ui,
+            slot(x, y, right - sw - x - 12., r.height()),
+            name,
+            regular(12.),
+            p.dim,
+            Align::Min,
+        );
+    }
+}

@@ -144,6 +144,7 @@ pub struct Index {
     pub metric: Metric,
     pub types: Vec<FileType>,
     pub type_order: Vec<usize>,
+    type_positions: Vec<usize>,
     types_by_id: Vec<Id>,
     children: Vec<Id>,
     descendants: Vec<Id>,
@@ -221,12 +222,17 @@ impl Index {
                 .cmp(&types[a].bytes)
                 .then_with(|| types[a].extension.cmp(&types[b].extension))
         });
+        let mut type_positions = vec![0; type_order.len()];
+        for (i, &ty) in type_order.iter().enumerate() {
+            type_positions[ty] = i;
+        }
         Self {
             tree,
             scope,
             metric,
             types,
             type_order,
+            type_positions,
             types_by_id,
             children,
             descendants,
@@ -235,6 +241,11 @@ impl Index {
 
     pub fn file_type(&self, id: Id) -> Option<&FileType> {
         self.types.get(self.types_by_id[id as usize] as usize)
+    }
+    pub fn type_row(&self, id: Id) -> Option<usize> {
+        self.type_positions
+            .get(self.types_by_id[id as usize] as usize)
+            .copied()
     }
 
     pub fn children(&self, id: Id) -> &[Id] {
@@ -267,6 +278,7 @@ impl Index {
         let mut rows = Vec::new();
         let mut depths = Vec::new();
         let mut highlights = Vec::new();
+        let mut type_matches = Vec::new();
         let mut positions = Vec::new();
         if query.nested() {
             let mut pending = vec![(self.scope, 0u32)];
@@ -293,6 +305,7 @@ impl Index {
             let text = query.text.trim().to_lowercase();
             if query.filtered() {
                 highlights.resize(self.tree.len(), false);
+                type_matches.resize(self.types.len(), false);
             }
             for &id in &self.descendants {
                 let n = self.tree[id];
@@ -313,6 +326,9 @@ impl Index {
                 rows.push(id);
                 if !highlights.is_empty() {
                     highlights[id as usize] = true;
+                    if !n.is_dir() {
+                        type_matches[self.types_by_id[id as usize] as usize] = true;
+                    }
                 }
             }
             if !highlights.is_empty() {
@@ -336,6 +352,7 @@ impl Index {
             rows,
             depths,
             highlights,
+            type_matches,
             positions,
         }
     }
@@ -347,10 +364,14 @@ pub struct Listing {
     pub rows: Vec<Id>,
     depths: Vec<u32>,
     highlights: Vec<bool>,
+    type_matches: Vec<bool>,
     positions: Vec<Id>,
 }
 
 impl Listing {
+    pub fn type_highlighted(&self, slot: usize) -> bool {
+        self.type_matches.is_empty() || self.type_matches[slot]
+    }
     pub fn depth(&self, row: usize) -> u32 {
         self.depths.get(row).copied().unwrap_or(0)
     }
