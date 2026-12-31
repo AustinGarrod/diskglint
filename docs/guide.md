@@ -33,6 +33,7 @@ file has no independent signature.
 ## Your first scan
 
 Choose **Scan** beside a drive or **Choose folder…** for a smaller location.
+On the current source branch you can click anywhere on a drive row.
 You can also drop a folder on the window or pass a directory as the first
 argument to the executable. The arrow next to **Scan folder** lists drives
 and has a **Return to drives** command.
@@ -63,10 +64,13 @@ produces an error and leaves any existing scan available.
   double-click on a file directly in the current folder reveals it in the
   file manager. Scroll up on a tile to zoom in and down to go up.
   Use the breadcrumbs, Back, Forward or Up to change scope.
+  On `main`, the copy icon at the end of the path copies the current folder.
+  The action above the map reveals the selected item in Explorer or Finder.
 - **File types** groups extensions without regard to case. Click a type
   to filter, then click again to remove it. Sorting this pane leaves the
-  map in place. The **By folder** button switches to **By type**. This
-  view comes up automatically if the largest item is too small to draw.
+  map in place. Choose **By type** above the map. In 1.0.0, click **By folder**
+  to switch to **By type**. This view comes up automatically if the largest
+  item is too small to draw.
 - **Search** matches part of a file or folder name, ignoring case. Add
   a minimum size with the funnel. Active filters produce a flat list
   and dim unrelated tiles. The map and percentages retain their full

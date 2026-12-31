@@ -161,6 +161,10 @@ fn type_icon(ty: &FileType) -> &'static str {
 }
 
 impl App {
+    fn row_height(&self) -> f32 {
+        if self.prefs.compact { 24. } else { 30. }
+    }
+
     pub(super) fn panels(&mut self, ui: &mut Ui, area: Rect, data: &Data) {
         let (x, y, w, h) = (area.left(), area.top(), area.width(), area.height());
         let mut top = area;
@@ -169,9 +173,17 @@ impl App {
             let cut = if self.map_max {
                 0.
             } else {
-                (h * (1. - self.prefs.map_ratio))
-                    .round()
-                    .clamp(177., (h - 116.).max(177.))
+                let desired = h * (1. - self.prefs.map_ratio);
+                // Open on whole rows. A dragged divider still tracks the pointer
+                // pixel for pixel and retains its chosen proportion on resize.
+                let height = if self.prefs.map_ratio == Preferences::DEFAULT_MAP_RATIO {
+                    let row = self.row_height();
+                    let headings = 41. + 27.;
+                    headings + ((desired - headings) / row).round() * row
+                } else {
+                    desired.round()
+                };
+                height.clamp(177., (h - 116.).max(177.))
             };
             top.set_height(cut);
             let map = slot(x, y + cut, w, h - cut);
@@ -223,19 +235,17 @@ impl App {
         let x = r.left();
         let y = r.top();
         let w = r.width();
-        let compact = w < 619.;
-        let mut at = x + 9.;
-        for (view, title, mark, width) in [
-            (View::Tree, "Tree", icon::TREE_STRUCTURE, 85.),
-            (View::Files, "Largest files", icon::FILE, 128.),
-            (View::Folders, "Largest folders", icon::FOLDER, 148.),
+        let mut at = x + 8.;
+        for (view, title, wide) in [
+            (View::Tree, "Tree", 54.),
+            (View::Files, "Largest files", 101.),
+            (View::Folders, "Largest folders", 121.),
         ] {
-            let wide = if compact { width - 28. } else { width };
             let hit = button(
                 ui,
-                slot(at, y, wide, 43.),
+                slot(at, y, wide, 41.),
                 ("tab", title),
-                if compact { "" } else { mark },
+                "",
                 title,
                 "",
                 Kind::Tab(self.query.view == view),
@@ -252,30 +262,28 @@ impl App {
             }
             at += wide + 1.;
         }
-        let mode = slot(r.right() - 163., y + 7., 149., 29.);
-        ui.painter().rect_filled(mode, 6., p.muted);
-        for (i, met) in [Metric::Logical, Metric::Allocated].into_iter().enumerate() {
-            let bounds = slot(mode.left() + 2. + i as f32 * 73., mode.top() + 2., 72., 25.);
-            let s = met == self.prefs.metric;
-            let resp = button(
-                ui,
-                bounds,
-                ("metric", i),
-                "",
-                met.label(),
-                if i == 0 {
-                    "Count each file’s logical length"
-                } else {
-                    "Count allocated space once per file identity"
-                },
-                if s { Kind::Active } else { Kind::Plain },
-            );
-            if resp.clicked() {
-                self.metric(met);
-            }
+        let mode = slot(r.right() - 158., y + 6., 146., 29.);
+        if let Some(metric) = segments(
+            ui,
+            mode,
+            "metric",
+            self.prefs.metric,
+            &[
+                (
+                    Metric::Logical,
+                    Metric::Logical.label(),
+                    "Count each file’s logical length",
+                ),
+                (
+                    Metric::Allocated,
+                    Metric::Allocated.label(),
+                    "Count allocated space once per file identity",
+                ),
+            ],
+        ) {
+            self.metric(metric);
         }
-        let mut top = y + 43.;
-        hline(ui, x, r.right(), top, p.line);
+        let mut top = y + 41.;
         if self.query.filtered() {
             let strip = slot(x, top, w, 32.);
             ui.painter()
@@ -325,7 +333,7 @@ impl App {
             }
             top += 32.;
         }
-        let header = slot(x, top, w, 29.);
+        let header = slot(x, top, w, 27.);
         ui.painter().rect_filled(header, 0., p.base);
         hline(ui, x, r.right(), header.bottom(), p.line);
         let cols = Columns::new(r, self.query.view != View::Files);
@@ -362,7 +370,7 @@ impl App {
         );
         let mut rows = child(ui, "listing", main);
         rows.spacing_mut().item_spacing.y = 0.;
-        let height = if self.prefs.compact { 24. } else { 30. };
+        let height = self.row_height();
         let mut scroll = ScrollArea::vertical()
             .id_salt("tree scroll")
             .auto_shrink([false, false]);
@@ -457,6 +465,9 @@ impl App {
                 ui.painter()
                     .rect_filled(slot(r.left(), r.top(), 3., r.height()), 0., p.accent);
             }
+        } else if row % 2 == 1 {
+            ui.painter()
+                .rect_filled(r, 0., blend(p.paper, p.base, 0.44));
         }
         let expanded = q.expanded.contains(&id);
         if expands {
@@ -538,19 +549,12 @@ impl App {
                 );
             }
         }
-        label(
-            ui,
-            name_rect,
-            name,
-            if selected { bold(13.5) } else { regular(13.5) },
-            p.ink,
-            Align::Min,
-        );
+        label(ui, name_rect, name, regular(13.5), p.ink, Align::Min);
         label(
             ui,
             cols.slice(r, Column::Size),
             size,
-            bold(13.),
+            if selected { bold(13.) } else { regular(13.) },
             p.ink,
             Align::Max,
         );
@@ -558,20 +562,20 @@ impl App {
         if percent_cell.width() > 88. {
             let bar = slot(
                 percent_cell.left(),
-                r.center().y - 3.,
+                r.center().y - 2.5,
                 percent_cell.width() - 61.,
-                6.,
+                5.,
             );
             let color = index.file_type(id).map(type_color).unwrap_or(if p.dark {
-                rgb(0x749df0)
+                rgb(0x83b8e1)
             } else {
-                rgb(0x5588ed)
+                rgb(0x487ea6)
             });
             ui.painter().rect_filled(
                 bar,
-                2.,
+                1.,
                 if selected {
-                    blend(p.selected, p.paper, 0.4)
+                    blend(p.selected, p.paper, 0.7)
                 } else {
                     p.line
                 },
@@ -582,7 +586,7 @@ impl App {
                 0.
             };
             ui.painter()
-                .rect_filled(slot(bar.left(), bar.top(), fill, bar.height()), 2., color);
+                .rect_filled(slot(bar.left(), bar.top(), fill, bar.height()), 1., color);
         }
         label(
             ui,
@@ -643,6 +647,8 @@ impl App {
                 number(node.files()),
                 number(node.folders())
             ));
+        } else if let Some(ty) = index.file_type(id) {
+            ui.label(format!("{}   ·   {}", ty.category.label(), ty.label()));
         }
         if node.is_alias() {
             ui.label("Shared allocation counted at another hard link.");
@@ -665,15 +671,15 @@ impl App {
         let percent_x = if w > 321. { end - 64. } else { end };
         let size_x = percent_x - 81.;
         let count_x = if w > 275. { size_x - 61. } else { size_x };
-        let title = slot(x + 16., y, w - 85., 43.);
-        label(ui, title, "File types", bold(14.), p.ink, Align::Min);
+        let title = slot(x + 16., y, w - 85., 41.);
+        label(ui, title, "File types", bold(13.), p.ink, Align::Min);
         if self.query.extension.is_some() {
             if button(
                 ui,
-                slot(end - 66., y + 7., 70., 29.),
+                slot(end - 80., y + 6., 84., 29.),
                 "types reset",
                 "",
-                "Clear",
+                "Clear type",
                 "Show all file types",
                 Kind::Plain,
             )
@@ -685,16 +691,19 @@ impl App {
         } else {
             label(
                 ui,
-                slot(end - 56., y, 56., 43.),
-                number(index.types.len() as u64),
+                slot(x + 102., y, end - x - 102., 41.),
+                if index.types.len() == 1 {
+                    "1 extension".to_owned()
+                } else {
+                    format!("{} extensions", number(index.types.len() as u64))
+                },
                 regular(12.5),
                 p.dim,
                 Align::Max,
             );
         }
-        let hdr = slot(x, y + 43., w, 29.);
+        let hdr = slot(x, y + 41., w, 27.);
         ui.painter().rect_filled(hdr, 0., p.base);
-        hline(ui, x, r.right(), hdr.top(), p.line);
         hline(ui, x, r.right(), hdr.bottom(), p.line);
         for (l, right, title, col) in [
             (x + 16., count_x, "Extension", TypeColumn::Extension),
@@ -720,7 +729,7 @@ impl App {
         let bound = slot(x, hdr.bottom(), w, r.bottom() - hdr.bottom());
         let mut body = child(ui, "extensions", bound);
         body.spacing_mut().item_spacing.y = 0.;
-        let height = if self.prefs.compact { 24. } else { 30. };
+        let height = self.row_height();
         let selected = index.file_type(self.selected);
         if index.types.is_empty() {
             label(&body, bound, "No files", regular(13.), p.dim, Align::Center);
@@ -777,10 +786,13 @@ impl App {
                             p.hover
                         },
                     );
+                } else if row % 2 == 1 {
+                    ui.painter()
+                        .rect_filled(area, 0., blend(p.paper, p.base, 0.44));
                 }
                 ui.painter().rect_filled(
-                    slot(x + 16., area.center().y - 5.5, 11., 11.),
-                    2.,
+                    slot(x + 16., area.center().y - 5., 10., 10.),
+                    1.,
                     type_color(ty),
                 );
                 let cell = |l: f32, right: f32| slot(l, area.top(), (right - l).max(0.), height);
@@ -806,7 +818,11 @@ impl App {
                     ui,
                     cell(size_x, percent_x),
                     self.prefs.bytes(ty.bytes),
-                    bold(12.5),
+                    if active || related {
+                        bold(13.)
+                    } else {
+                        regular(13.)
+                    },
                     p.ink,
                     Align::Max,
                 );
@@ -919,10 +935,14 @@ impl App {
             Align::Max,
         );
         let name = if selected == scope {
+            let other = match data.index.metric {
+                Metric::Logical => Metric::Allocated,
+                Metric::Allocated => Metric::Logical,
+            };
             format!(
-                "{}   ·   {} on disk",
-                display_name(&tree.name(scope)),
-                self.prefs.bytes(total.size(Metric::Allocated))
+                "{} {}",
+                self.prefs.bytes(total.size(other)),
+                other.label().to_lowercase()
             )
         } else {
             format!(

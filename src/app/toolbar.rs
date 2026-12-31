@@ -12,6 +12,15 @@ fn short(key: &'static str) -> String {
     )
 }
 
+pub(super) fn navigation_hint(action: &str, key: &str) -> String {
+    let modifier = if cfg!(target_os = "macos") {
+        "Option"
+    } else {
+        "Alt"
+    };
+    format!("{action} ({modifier} + {key})")
+}
+
 pub(super) fn menu(ui: &mut Ui, width: f32) {
     ui.set_width(width);
     ui.spacing_mut().item_spacing.y = 1.;
@@ -23,82 +32,19 @@ fn active(enabled: bool) -> Kind {
 
 impl App {
     pub(super) fn toolbar(&mut self, ui: &mut Ui, r: Rect, data: &Data) {
-        let x = r.left();
-        let y = r.top() + 11.;
-        let height = 34.;
+        let y = r.top() + 9.;
+        let height = r.height() - 18.;
         let p = Colors::of(ui);
+        ui.painter().rect_filled(r, 0., p.base);
         let wide = r.width() >= 990.;
-        let scan_w = if wide { 113. } else { 76. };
-        let folder = button(
-            ui,
-            slot(x + 14., y, scan_w, height),
-            "choose",
-            icon::FOLDER_OPEN,
-            if wide { "Scan folder" } else { "Scan" },
-            "Choose a folder to scan",
-            Kind::Primary,
-        );
-        if folder.clicked() {
-            self.pick();
-        }
-        let drives = button(
-            ui,
-            slot(x + 16. + scan_w, y, 28., height),
-            "drives",
-            icon::CARET_DOWN,
-            "",
-            "Scan a drive",
-            Kind::Primary,
-        );
-        Popup::menu(&drives).show(|ui| {
-            menu(ui, 270.);
-            let mut target = None;
-            for volume in self.volumes.iter().flatten() {
-                let name = format!("{}  ({})", volume.label, volume.path.display());
-                if action(ui, icon::HARD_DRIVE, &name, "", false) {
-                    target = Some(volume.path.clone());
-                }
-            }
-            if let Some(path) = target {
-                self.start(Target::Open(path));
-            }
-            ui.separator();
-            if action(ui, icon::ARROW_CLOCKWISE, "Refresh volumes", "", false) {
-                self.workers.volumes();
-            }
-            if action(ui, icon::HOUSE, "Return to drives", "", false) {
-                self.data = None;
-                self.revision += 1;
-                self.requested = None;
-                self.map_max = false;
-                self.query = Query::default();
-                self.workers.volumes();
-            }
-        });
-        let mut at = x + scan_w + 52.;
-        if button(
-            ui,
-            slot(at, y, 33., height),
-            "refresh",
-            icon::ARROW_CLOCKWISE,
-            "",
-            "Rescan the entire location (F5)",
-            Kind::Plain,
-        )
-        .clicked()
-        {
-            self.refresh(ROOT);
-        }
-        at += 43.;
-        vline(ui, at, y + 5., y + 29., p.line);
-        at += 9.;
+        let mut at = r.left() + 10.;
         if button(
             ui,
             slot(at, y, 30., height),
             "back",
             icon::ARROW_LEFT,
             "",
-            "Back (Alt + Left)",
+            &navigation_hint("Back", "Left"),
             active(!self.back.is_empty()),
         )
         .clicked()
@@ -112,7 +58,7 @@ impl App {
             "forward",
             icon::ARROW_RIGHT,
             "",
-            "Forward (Alt + Right)",
+            &navigation_hint("Forward", "Right"),
             active(!self.forward.is_empty()),
         )
         .clicked()
@@ -126,22 +72,61 @@ impl App {
             "up",
             icon::ARROW_UP,
             "",
-            "Parent folder (Alt + Up)",
+            &navigation_hint("Parent folder", "Up"),
             active(data.index.scope != ROOT),
         )
         .clicked()
         {
             self.up();
         }
-        at += 41.;
-        let last = r.right() - 14.;
-        let search_w = (r.width() * 0.207).clamp(166., 304.);
-        let search_x = last - 117. - search_w;
-        self.breadcrumbs(ui, slot(at, y, search_x - at - 16., height), data);
+        at += 31.;
+        if button(
+            ui,
+            slot(at, y, 33., height),
+            "refresh",
+            icon::ARROW_CLOCKWISE,
+            "",
+            &format!("Rescan the entire location ({})", short("R")),
+            Kind::Plain,
+        )
+        .clicked()
+        {
+            self.refresh(ROOT);
+        }
+        at += 40.;
+        let last = r.right() - 10.;
+        let scan_w = if wide { 137. } else { 102. };
+        let scan = slot(last - 78. - scan_w, y, scan_w, height);
+        let search_w = (r.width() * 0.2).clamp(164., 304.);
+        let search_x = scan.left() - 56. - search_w;
+        let location = slot(at, y, search_x - at - 9., height);
+        ui.painter().rect(
+            location,
+            4.,
+            p.paper,
+            Stroke::new(1., p.edge),
+            StrokeKind::Inside,
+        );
+        let mut crumbs = location.shrink2(vec2(9., 1.));
+        crumbs.max.x -= 25.;
+        self.breadcrumbs(ui, crumbs, data);
+        if button(
+            ui,
+            slot(location.right() - 31., y + 2., 28., height - 4.),
+            "copy scope",
+            icon::COPY,
+            "",
+            "Copy current folder path",
+            Kind::Plain,
+        )
+        .clicked()
+        {
+            self.copy_path(ui.ctx(), data.index.scope);
+        }
         self.search(ui, slot(search_x, y, search_w, height));
         let filter = button(
             ui,
-            slot(last - 111., y, 33., height),
+            slot(search_x + search_w + 3., y, 33., height),
             "filter",
             icon::FUNNEL,
             "",
@@ -180,6 +165,63 @@ impl App {
             ui.separator();
             if action(ui, icon::FUNNEL_X, "Clear all filters", "Esc", false) {
                 self.clear();
+            }
+        });
+        vline(ui, scan.left() - 9., y + 5., y + height - 5., p.edge);
+        ui.painter().rect(
+            scan,
+            4.,
+            p.paper,
+            Stroke::new(1., p.edge),
+            StrokeKind::Inside,
+        );
+        let split = scan.right() - 30.;
+        if button(
+            ui,
+            slot(scan.left() + 1., y + 1., scan_w - 32., height - 2.),
+            "choose",
+            icon::FOLDER_OPEN,
+            if wide { "Scan folder" } else { "Scan" },
+            &format!("Choose a folder to scan ({})", short("O")),
+            Kind::Plain,
+        )
+        .clicked()
+        {
+            self.pick();
+        }
+        vline(ui, split, y + 5., y + height - 5., p.edge);
+        let drives = button(
+            ui,
+            slot(split + 1., y + 1., 28., height - 2.),
+            "drives",
+            icon::CARET_DOWN,
+            "",
+            "Scan a drive",
+            Kind::Plain,
+        );
+        Popup::menu(&drives).show(|ui| {
+            menu(ui, 270.);
+            let mut target = None;
+            for volume in self.volumes.iter().flatten() {
+                let name = format!("{}  ({})", volume.label, volume.path.display());
+                if action(ui, icon::HARD_DRIVE, &name, "", false) {
+                    target = Some(volume.path.clone());
+                }
+            }
+            if let Some(path) = target {
+                self.start(Target::Open(path));
+            }
+            ui.separator();
+            if action(ui, icon::ARROW_CLOCKWISE, "Refresh volumes", "", false) {
+                self.workers.volumes();
+            }
+            if action(ui, icon::HOUSE, "Return to drives", "", false) {
+                self.data = None;
+                self.revision += 1;
+                self.requested = None;
+                self.map_max = false;
+                self.query = Query::default();
+                self.workers.volumes();
             }
         });
         if button(
@@ -275,7 +317,7 @@ impl App {
         glyph(
             ui,
             pos2(left + 9., r.center().y),
-            if index.scope == ROOT {
+            if index.scope == ROOT && tree.root().parent().is_none() {
                 icon::HARD_DRIVE
             } else {
                 icon::FOLDER_OPEN
@@ -366,8 +408,8 @@ impl App {
         let is_focused = ui.memory(|m| m.has_focus(id));
         ui.painter().rect(
             r,
-            6.,
-            p.base,
+            4.,
+            p.paper,
             Stroke::new(1., if is_focused { p.accent } else { p.edge }),
             StrokeKind::Inside,
         );
@@ -410,7 +452,7 @@ impl App {
         if !self.query.text.is_empty() {
             if button(
                 ui,
-                slot(r.right() - 30., r.top() + 4., 26., 26.),
+                slot(r.right() - 30., r.center().y - 13., 26., 26.),
                 "clear query",
                 icon::X,
                 "",

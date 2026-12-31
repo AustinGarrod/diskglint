@@ -20,10 +20,10 @@ try {
     if ($LASTEXITCODE) { throw 'Desktop rendering failed.' }
     if ($PublishScreenshots) {
         $dest = [IO.Directory]::CreateDirectory((Join-Path $root 'docs/images')).FullName
-        foreach ($name in 'light-selected','dark','light-types') {
+        foreach ($name in 'light-selected','dark','light-types','compact-drives') {
             Copy-Item -LiteralPath (Join-Path $output "$name.png") -Destination $dest -Force
         }
-        Write-Host 'Updated docs/images locally. Review the three images for private paths before committing.'
+        Write-Host 'Updated docs/images locally. Review all four images for private paths before committing.'
     }
     Write-Host "Review all frames in $output"
 } finally {

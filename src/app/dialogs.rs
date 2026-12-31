@@ -69,49 +69,76 @@ fn path_block(ui: &mut Ui, path: &std::path::Path) {
         });
 }
 
+fn choice<T: Copy + Eq>(ui: &mut Ui, title: &str, value: &mut T, options: &[(T, &str, &str)]) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::hover());
+    label(
+        ui,
+        slot(rect.left(), rect.top(), 124., 30.),
+        title,
+        regular(13.),
+        Colors::of(ui).ink,
+        Align::Min,
+    );
+    let group = slot(
+        rect.left() + 130.,
+        rect.top(),
+        rect.width() - 130.,
+        rect.height(),
+    );
+    if let Some(new) = segments(ui, group, title, *value, options) {
+        *value = new;
+    }
+}
+
 fn settings(ui: &mut Ui, draft: &mut Preferences) {
-    ui.spacing_mut().item_spacing = vec2(8., 7.);
+    let short = ui.ctx().content_rect().height() < 560.;
+    ui.spacing_mut().item_spacing = vec2(8., if short { 5. } else { 8. });
+    choice(
+        ui,
+        "Appearance",
+        &mut draft.appearance,
+        &[
+            (Appearance::System, "System", "Follow the system theme"),
+            (Appearance::Light, "Light", ""),
+            (Appearance::Dark, "Dark", ""),
+        ],
+    );
+    choice(
+        ui,
+        "Size units",
+        &mut draft.binary,
+        &[
+            (false, "Decimal (GB)", "1 GB = 1,000,000,000 bytes"),
+            (true, "Binary (GiB)", "1 GiB = 1,073,741,824 bytes"),
+        ],
+    );
+    choice(
+        ui,
+        "Row spacing",
+        &mut draft.compact,
+        &[(false, "Standard", ""), (true, "Compact", "")],
+    );
     ui.horizontal(|ui| {
-        ui.add_sized([122., 25.], Label::new("Appearance").halign(Align::Min));
-        for (mode, name) in [
-            (Appearance::System, "System"),
-            (Appearance::Light, "Light"),
-            (Appearance::Dark, "Dark"),
-        ] {
-            if ui
-                .selectable_label(draft.appearance == mode, name)
-                .clicked()
-            {
-                draft.appearance = mode;
-            }
-        }
+        ui.add_space(130.);
+        ui.checkbox(&mut draft.reduced_motion, "Reduce motion");
     });
-    ui.horizontal(|ui| {
-        ui.add_sized([122., 25.], Label::new("Size units").halign(Align::Min));
-        ui.selectable_value(&mut draft.binary, false, "Decimal (GB)");
-        ui.selectable_value(&mut draft.binary, true, "Binary (GiB)");
-    });
-    ui.horizontal(|ui| {
-        ui.add_sized([122., 25.], Label::new("Row spacing").halign(Align::Min));
-        ui.selectable_value(&mut draft.compact, false, "Standard");
-        ui.selectable_value(&mut draft.compact, true, "Compact");
-    });
-    ui.checkbox(&mut draft.reduced_motion, "Reduce motion");
     ui.separator();
-    section(ui, "Scanning");
-    ui.horizontal(|ui| {
-        ui.add_sized([122., 25.], Label::new("Scan workers").halign(Align::Min));
-        for (n, mode) in [
-            (0, "Auto"),
-            (1, "1"),
-            (2, "2"),
-            (4, "4"),
-            (8, "8"),
-            (16, "16"),
-        ] {
-            ui.selectable_value(&mut draft.threads, n, mode);
-        }
-    });
+    if !short {
+        section(ui, "Scanning");
+    }
+    choice(
+        ui,
+        "Scan workers",
+        &mut draft.threads,
+        &[
+            (0, "Auto", "Let Diskglint choose the number of workers"),
+            (1, "1", ""),
+            (2, "2", ""),
+            (4, "4", ""),
+            (8, "8", ""),
+            (16, "16", ""),
+        ],
+    );
     ui.label("Excluded names and paths");
     ui.add(
         TextEdit::multiline(&mut draft.exclusions)
@@ -389,7 +416,7 @@ impl App {
             Dialog::Error(_) => "Couldn’t finish this operation",
         };
         let style = ctx.global_style();
-        let frame = Frame::popup(&style).inner_margin(21).corner_radius(10.);
+        let frame = Frame::popup(&style).inner_margin(20).corner_radius(7.);
         let result = Modal::new(Id::unique(("dialog", title)))
             .frame(frame)
             .show(ctx, |ui| {
@@ -410,7 +437,7 @@ impl App {
                 );
                 ui.add_space(4.);
                 let has_error = matches!(dialog, Dialog::Preferences(_, Some(_)));
-                let reserve = if has_error { 238. } else { 192. };
+                let reserve = if has_error { 224. } else { 170. };
                 let space = (ctx.content_rect().height() - reserve).max(110.);
                 ScrollArea::vertical()
                     .id_salt(("body", title))
@@ -446,11 +473,11 @@ fn shortcuts(ui: &mut Ui) {
     ));
     subtitle(
         ui,
-        "Click a tile to locate it in the tree. Double-click a folder or scroll over the map to zoom. Choose By folder to switch to a map of file types. Right-click a row or tile for file actions.",
+        "Click a tile to find it in the tree. Double-click a folder or scroll over the map to zoom. Choose By type to group files by extension. Right-click for file actions.",
     );
     subtitle(
         ui,
-        "Area represents the selected size. Color identifies file type. Share uses the current folder total. Open Scan details to review skipped items.",
+        "The map uses size for area and file type for color. Share is a percentage of the current folder. Scan details lists skipped items.",
     );
     section(ui, "Keyboard shortcuts");
     for (keys, what) in [

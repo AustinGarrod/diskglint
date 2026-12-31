@@ -33,6 +33,29 @@ need to answer these together.
 These observations come from the projects' published material. They are
 design inputs, not a benchmark of those applications.
 
+## Desktop controls
+
+The drive chooser uses a table so someone comparing two disks can read down
+the Free column. Each row is one keyboard target. The primary button opens
+the folder picker. After a scan the folder and its contents take priority.
+
+![Drive chooser with three sample volumes](images/compact-drives.png)
+
+- [Windows command bars](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar)
+  and [Apple toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
+  informed the command groups. Back, Forward, Up and Rescan sit beside the
+  folder. Search and filters stay together. Occasional commands such as
+  CSV export live in the overflow menu.
+- [Apple’s chart guidance](https://developer.apple.com/design/human-interface-guidelines/charts)
+  informed the map. Tile area represents bytes and hue represents file
+  category. A file keeps its hue in the list, map and extension pane.
+  Labels and the linked table carry the same information when colors are
+  hard to distinguish. Both grouping choices stay visible when available.
+- Small tile text is checked against a
+  [4.5 to 1 contrast target](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum)
+  across the extension palette in both themes. This check covers the
+  opaque tile fills. Native screen reader testing is tracked separately.
+
 ## Constraints
 
 Run locally, read metadata only and make omissions visible. A partial result

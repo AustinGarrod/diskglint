@@ -2,6 +2,16 @@
 
 Diskglint uses semantic versions. Release tags are prefixed with `v`.
 
+## Unreleased
+
+- Compare capacity, free space and usage in one drive list. Click a row to scan.
+- Copy the current folder path from the navigation bar and reveal a selected
+  item in Explorer or Finder from the map.
+- Switch directly between **By folder** and **By type**. The treemap uses
+  flat colors and adjusts text contrast for each theme.
+- Align drive and result columns, simplify Preferences and fit whole rows
+  at the default divider position, including in the smallest window.
+
 ## [1.0.0](https://github.com/AustinGarrod/diskglint/releases/tag/v1.0.0) — 2026-12-31
 
 First public release for Windows x64.

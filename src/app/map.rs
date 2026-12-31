@@ -1,5 +1,5 @@
 use super::*;
-use diskglint_engine::{Category, Index};
+use diskglint_engine::Index;
 use std::sync::Weak;
 
 #[derive(Debug, Clone, Copy)]
@@ -193,17 +193,14 @@ impl Treemap {
     }
 }
 
-fn gradient(ui: &Ui, r: Rect, color: Color32) {
-    let mut mesh = Mesh::default();
-    let top = blend(color, Color32::WHITE, 0.13);
-    let end = blend(color, rgb(0x1c2545), 0.055);
-    mesh.colored_vertex(r.left_top(), top);
-    mesh.colored_vertex(r.right_top(), blend(top, color, 0.25));
-    mesh.colored_vertex(r.right_bottom(), end);
-    mesh.colored_vertex(r.left_bottom(), color);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    ui.painter().add(Shape::mesh(mesh));
+// Keep the same hue as the extension swatch, but give text a stable
+// light or dark surface. There is no extra quantity encoded in shading.
+fn tile_colors(base: Color32, dark: bool) -> (Color32, Color32) {
+    if dark {
+        (blend(base, rgb(0x101620), 0.42), rgb(0xf8fbff))
+    } else {
+        (blend(base, Color32::WHITE, 0.33), rgb(0x101921))
+    }
 }
 
 impl App {
@@ -212,93 +209,85 @@ impl App {
         let index = &data.index;
         let tree = &index.tree;
         let (x, y, w) = (r.left(), r.top(), r.width());
-        let title = slot(x, y, w, 39.);
-        glyph(
-            ui,
-            pos2(x + 23., title.center().y),
-            icon::SQUARES_FOUR,
-            17.,
-            p.dim,
-        );
-        label(
-            ui,
-            slot(x + 39., y, 91., 39.),
-            "Treemap",
-            bold(13.5),
-            p.ink,
-            Align::Min,
-        );
-        let mut left = x + 130.;
-        if w >= 842. {
-            for cat in Category::ALL {
-                let word = cat.label();
-                let font = regular(12.);
-                let step = ui
-                    .painter()
-                    .layout_no_wrap(word.to_owned(), font.clone(), p.dim)
-                    .size()
-                    .x
-                    + 1.;
-                ui.painter().rect_filled(
-                    slot(left, title.center().y - 4.5, 9., 9.),
-                    2.,
-                    category(cat),
-                );
-                label(
-                    ui,
-                    slot(left + 15., y, step, 39.),
-                    word,
-                    font,
-                    p.dim,
-                    Align::Min,
-                );
-                left += step + if w >= 950. { 36. } else { 25. };
-            }
-        }
-        let end = r.right() - 49.;
-        let area = slot(x + 7., title.bottom(), w - 14., r.height() - 46.);
+        let title = slot(x, y, w, 41.);
+        let end = r.right() - 48.;
+        let area = slot(x + 6., title.bottom(), w - 12., r.height() - 47.);
         // If even the largest file is smaller than a useful tile, switch
         // to the extension overview instead of painting one giant remainder.
         let tiny = index.children(index.scope).first().is_some_and(|&id| {
             index.share(id) * f64::from(area.area()) < 32. && index.size(index.scope) > 0
         });
         let types = self.prefs.map_types || tiny;
-        let toggle = button(
-            ui,
-            slot(end - 105., y + 5., 101., 29.),
-            "grouping",
-            icon::STACK,
-            if types { "By type" } else { "By folder" },
-            if tiny {
-                "Files are too small to draw separately"
-            } else {
-                "Switch between folders and file types"
-            },
-            if tiny {
-                Kind::Disabled
-            } else if types {
-                Kind::Active
-            } else {
-                Kind::Plain
-            },
-        );
-        if toggle.clicked() && !tiny {
-            self.prefs.map_types = !self.prefs.map_types;
-            self.workers.save(&self.prefs);
-        }
-        if end - left > 345. {
+        let modes = slot(x + 12., y + 6., 158., 29.);
+        if tiny {
+            label(ui, modes, "By type", bold(13.), p.ink, Align::Min);
             label(
                 ui,
-                slot(left, y, end - left - 119., 39.),
-                if types {
-                    "Click a type to filter"
-                } else {
-                    "Double-click a folder to zoom"
-                },
+                slot(x + 78., y, w - 134., 41.),
+                "Files are too small to draw separately",
                 regular(12.),
                 p.dim,
-                Align::Max,
+                Align::Min,
             );
+        } else {
+            if let Some(by_type) = segments(
+                ui,
+                modes,
+                "grouping",
+                types,
+                &[
+                    (false, "By folder", "Double-click a folder to zoom"),
+                    (true, "By type", "Click an extension to filter the list"),
+                ],
+            ) {
+                self.prefs.map_types = by_type;
+                self.workers.save(&self.prefs);
+            }
+            let left = modes.right() + 16.;
+            vline(ui, left, y + 11., y + 30., p.edge);
+            let show_item = self.selected != index.scope && self.requested.is_none();
+            let target = if show_item {
+                self.selected
+            } else {
+                index.scope
+            };
+            let parent = tree[target].parent();
+            let name = if show_item && parent != index.scope {
+                format!(
+                    "{}  /  {}",
+                    display_name(&tree.name(parent)),
+                    display_name(&tree.name(target))
+                )
+            } else {
+                display_name(&tree.name(target))
+            };
+            let mid = title.center().y;
+            if let Some(ty) = index.file_type(target) {
+                ui.painter()
+                    .rect_filled(slot(left + 16., mid - 5., 10., 10.), 1., type_color(ty));
+            } else {
+                glyph(ui, pos2(left + 21., mid), icon::FOLDER, 16., p.dim);
+            }
+            let text = slot(left + 34., y, end - left - 190., 41.);
+            label(ui, text, &name, regular(13.), p.ink, Align::Min);
+            ui.interact(text, ui.scope_id().with("map item"), Sense::hover())
+                .on_hover_ui(|ui| {
+                    ui.label(display_name(&UserPath(&tree.path(target)).to_string()));
+                });
+            if show_item
+                && button(
+                    ui,
+                    slot(end - 144., y + 5., 144., 31.),
+                    "reveal selection",
+                    icon::FOLDER_OPEN,
+                    native::MANAGER,
+                    "Reveal the selected item",
+                    Kind::Plain,
+                )
+                .clicked()
+            {
+                self.reveal(target);
+            }
         }
         if button(
             ui,
@@ -412,10 +401,10 @@ impl App {
         let mut hovered = None;
         let mut best = None;
         let lineage = tree.lineage(self.selected);
-        let background = if p.dark { rgb(0x121722) } else { rgb(0xe3e9f0) };
+        let background = p.paper;
         ui.painter().rect_filled(area, 1., background);
         for tile in &self.map.tiles {
-            let bounds = tile.rect.shrink(0.75);
+            let bounds = tile.rect.shrink(0.55);
             if !bounds.is_positive() {
                 continue;
             }
@@ -434,23 +423,21 @@ impl App {
                 hovered = Some(bounds);
             }
             let strip = tile.header;
-            let mut color = if strip {
-                blend(p.paper, tile.color, if p.dark { 0.23 } else { 0.21 })
+            let (mut color, ink) = if strip {
+                (
+                    blend(p.paper, tile.color, if p.dark { 0.14 } else { 0.12 }),
+                    p.ink,
+                )
             } else {
-                tile.color
+                tile_colors(tile.color, p.dark)
             };
             if !active {
-                color = blend(p.base, color, 0.18);
+                color = blend(p.paper, color, 0.20);
             }
-            if strip {
-                ui.painter().rect_filled(bounds, 2., color);
-            } else {
-                gradient(ui, bounds, color);
-            }
+            ui.painter().rect_filled(bounds, 0., color);
             if bounds.width() < 56. || bounds.height() < 17. || !active {
                 continue;
             }
-            let ink = if strip { p.ink } else { rgb(0x10213b) };
             let title = if tile.more > 0 {
                 format!("{} smaller items", number(tile.more as u64))
             } else {
@@ -498,7 +485,7 @@ impl App {
                 }
             } else {
                 let big = bounds.width() > 131. && bounds.height() > 65.;
-                let font = bold(if big { 13. } else { 11.5 });
+                let font = if big { bold(13.) } else { regular(12.) };
                 let inset = if big { 9. } else { 5. };
                 let row = slot(
                     bounds.left() + inset,
@@ -585,7 +572,7 @@ impl App {
                         row.translate(vec2(0., if big { 19. } else { 16. + 14. * (lines - 1.) })),
                         size,
                         regular(if big { 12. } else { 11. }),
-                        blend(ink, color, 0.18),
+                        ink,
                         Align::Min,
                     );
                 }
@@ -686,7 +673,7 @@ impl App {
         let mouse = response.hover_pos();
         let selected = index.file_type(self.selected);
         pack(&parts, area, total, |part, rect| {
-            let bounds = rect.shrink(0.9);
+            let bounds = rect.shrink(0.65);
             if !bounds.is_positive() {
                 return;
             }
@@ -699,12 +686,16 @@ impl App {
                 selected.is_some_and(|s| std::ptr::eq(t, s))
                     || self.query.extension.as_ref() == Some(&t.extension)
             });
-            let color = if active {
-                base
-            } else {
-                blend(p.base, base, 0.17)
-            };
-            gradient(ui, bounds, color);
+            let (color, ink) = tile_colors(base, p.dark);
+            ui.painter().rect_filled(
+                bounds,
+                0.,
+                if active {
+                    color
+                } else {
+                    blend(p.paper, color, 0.20)
+                },
+            );
             if hot {
                 over = Some(part);
             }
@@ -720,7 +711,6 @@ impl App {
                 return;
             }
             let big = bounds.width() > 128. && bounds.height() > 91.;
-            let ink = rgb(0x10213b);
             let name = ty.map_or_else(
                 || format!("{} other types", number(part.more as u64)),
                 |t| t.label(),
@@ -736,7 +726,7 @@ impl App {
                 ui,
                 name_rect,
                 name,
-                bold(if big { 19. } else { 12.5 }),
+                bold(if big { 17. } else { 12.5 }),
                 ink,
                 Align::Min,
             );
@@ -795,6 +785,42 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tile_labels_are_legible_for_every_extension_shade() {
+        // WCAG 2.2 relative luminance, for opaque sRGB fills only.
+        fn luminance(c: Color32) -> f64 {
+            let linear = |value: u8| {
+                let x = f64::from(value) / 255.;
+                if x <= 0.04045 {
+                    x / 12.92
+                } else {
+                    ((x + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(c.r()) + 0.7152 * linear(c.g()) + 0.0722 * linear(c.b())
+        }
+        let mut swatches = vec![rgb(0x9caec5), rgb(0x9cadc0)];
+        for category in diskglint_engine::Category::ALL {
+            // Single-byte keys span all seven buckets in type_color.
+            for letter in 'a'..='g' {
+                swatches.push(type_color(&diskglint_engine::FileType {
+                    category,
+                    extension: letter.to_string(),
+                    count: 1,
+                    bytes: 1,
+                }));
+            }
+        }
+        for base in swatches {
+            for dark in [true, false] {
+                let (fill, ink) = tile_colors(base, dark);
+                let (x, y) = (luminance(fill), luminance(ink));
+                let ratio = (x.max(y) + 0.05) / (x.min(y) + 0.05);
+                assert!(ratio >= 4.5, "{fill:?} with {ink:?} has contrast {ratio}");
+            }
+        }
+    }
 
     #[test]
     fn layout_covers_area_without_overlap_or_size_drift() {

@@ -36,7 +36,7 @@ impl Default for Preferences {
             binary: false,
             exclusions: String::new(),
             threads: 0,
-            map_ratio: 0.444,
+            map_ratio: Self::DEFAULT_MAP_RATIO,
             types_ratio: 0.29,
             show_types: true,
             show_map: true,
@@ -48,6 +48,8 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    pub const DEFAULT_MAP_RATIO: f32 = 0.444;
+
     pub fn options(&self) -> Options {
         Options {
             threads: (self.threads != 0).then_some(self.threads),

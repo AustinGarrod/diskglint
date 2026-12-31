@@ -82,9 +82,9 @@ fn render_desktop() {
                 settle(&mut harness);
                 snap(&mut harness, "filter");
                 key(&mut harness, Key::Escape);
-                click(&mut harness, "By folder");
-                snap(&mut harness, "types");
                 click(&mut harness, "By type");
+                snap(&mut harness, "types");
+                click(&mut harness, "By folder");
                 click(&mut harness, "Tree");
                 harness
                     .get_by_label_contains("Films, folder")
@@ -94,6 +94,51 @@ fn render_desktop() {
                 harness.state_mut().dialog = Some(Dialog::Issues);
                 snap(&mut harness, "issues");
             }
+        }
+        if std::env::var_os("DISKGLINT_DETAILS").is_some() {
+            // Exercise the launch window without reading or publishing host volumes.
+            let app = harness.state_mut();
+            app.dialog = None;
+            app.data = None;
+            app.query = Query::default();
+            let (drives, format) = if cfg!(target_os = "macos") {
+                (
+                    [
+                        ("Macintosh HD", "/", 1024u64, 367u64),
+                        ("Studio", "/Volumes/Studio", 2000, 91),
+                        ("Archive", "/Volumes/Archive", 4000, 3220),
+                    ],
+                    "APFS",
+                )
+            } else {
+                (
+                    [
+                        ("Windows", "C:\\", 1024, 367),
+                        ("Studio", "D:\\", 2000, 91),
+                        ("Archive", "E:\\", 4000, 3220),
+                    ],
+                    "NTFS",
+                )
+            };
+            app.volumes = Some(
+                drives
+                    .into_iter()
+                    .map(|(label, path, total, free)| Volume {
+                        path: path.into(),
+                        label: label.into(),
+                        format: format.into(),
+                        total: total * 1_000_000_000_u64,
+                        free: free * 1_000_000_000_u64,
+                    })
+                    .collect(),
+            );
+            harness.event(egui::Event::PointerGone);
+            harness.run_steps(6);
+            harness
+                .render()
+                .unwrap()
+                .save(output.join(format!("{name}-drives.png")))
+                .unwrap();
         }
     }
 }
@@ -189,9 +234,9 @@ fn keyboard_tree_navigation_and_zoom_history() {
     assert_eq!(h.state().selected, folder);
     key(&mut h, Key::Enter);
     assert_eq!(h.state().data.as_ref().unwrap().index.scope, folder);
-    click(&mut h, "Back (Alt + Left)");
+    click(&mut h, &toolbar::navigation_hint("Back", "Left"));
     assert_eq!(h.state().data.as_ref().unwrap().index.scope, ROOT);
-    click(&mut h, "Forward (Alt + Right)");
+    click(&mut h, &toolbar::navigation_hint("Forward", "Right"));
     assert_eq!(h.state().data.as_ref().unwrap().index.scope, folder);
     key(&mut h, Key::Backspace);
     assert_eq!(h.state().selected, folder);
@@ -275,6 +320,30 @@ fn preferences_help_details_and_reflow() {
 }
 
 #[test]
+fn map_modes_are_explicit_and_the_file_action_follows_the_selection() {
+    let (_dir, mut h) = fixture();
+    h.set_size(vec2(780., 500.));
+    h.run_steps(3);
+    click(&mut h, "By folder");
+    assert!(!h.state().prefs.map_types);
+    assert!(h.query_by_label(native::MANAGER).is_none());
+    key(&mut h, Key::ArrowDown);
+    key(&mut h, Key::ArrowRight);
+    key(&mut h, Key::ArrowRight);
+    assert!(h.get_by_label(native::MANAGER).rect().is_positive());
+    let chosen = h.state().selected;
+    click(&mut h, "Copy current folder path");
+    assert_eq!(h.state().message.as_ref().unwrap().0, "Path copied");
+    click(&mut h, "By type");
+    click(&mut h, "By type");
+    assert!(h.state().prefs.map_types);
+    assert_eq!(h.state().selected, chosen);
+    click(&mut h, "By folder");
+    assert!(!h.state().prefs.map_types);
+    assert_eq!(h.state().selected, chosen);
+}
+
+#[test]
 fn resizing_panes_and_switching_to_extensions() {
     let (_dir, mut h) = fixture();
     for (name, offset) in [
@@ -295,13 +364,13 @@ fn resizing_panes_and_switching_to_extensions() {
             "{name}: {at:?} -> {moved:?}"
         );
     }
-    click(&mut h, "By folder");
+    click(&mut h, "By type");
     assert!(h.state().prefs.map_types);
     let rect = h.get_by_label_contains("File type map.").rect();
     point(&mut h, rect.min + vec2(15., 15.));
     assert_eq!(h.state().query.extension.as_deref(), Some("mp4"));
     assert_eq!(h.state().data.as_ref().unwrap().list.rows.len(), 1);
-    click(&mut h, "By type");
+    click(&mut h, "By folder");
     key(&mut h, Key::Escape);
     assert!(!h.state().query.filtered());
 }
@@ -482,7 +551,7 @@ fn sorting_the_extension_list_preserves_map_order_and_filter_target() {
     assert_eq!(index.types[order[0]].extension, "csv");
     assert_eq!(index.type_order, original);
     assert_eq!(data.list.type_position(&index, original[0]), Some(3));
-    click(&mut h, "By folder");
+    click(&mut h, "By type");
     let at = h.get_by_label_contains("File type map.").rect().min + vec2(11., 18.);
     point(&mut h, at);
     assert_eq!(h.state().query.extension.as_deref(), Some("mp4"));

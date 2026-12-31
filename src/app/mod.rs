@@ -490,11 +490,16 @@ impl eframe::App for App {
         }
         if let Some(data) = self.data.clone() {
             self.hover = self.row_hover.take().or(self.map_hover.take());
-            let top = slot(rect.left(), rect.top(), rect.width(), 56.);
+            let top = slot(rect.left(), rect.top(), rect.width(), 50.);
             self.toolbar(&mut body, top, &data);
             self.panels(
                 &mut body,
-                slot(rect.left(), top.bottom(), rect.width(), rect.height() - 86.),
+                slot(
+                    rect.left(),
+                    top.bottom(),
+                    rect.width(),
+                    rect.height() - top.height() - 30.,
+                ),
                 &data,
             );
             self.status(

@@ -36,17 +36,17 @@ impl Colors {
         if dark {
             Self {
                 dark,
-                paper: rgb(0x191d25),
-                base: rgb(0x12151d),
-                muted: rgb(0x202530),
-                ink: rgb(0xedf1f8),
-                dim: rgb(0xa4b0c2),
-                line: rgb(0x303746),
-                edge: rgb(0x424b5b),
-                hover: rgb(0x28303f),
-                selected: rgb(0x233e65),
-                accent: rgb(0x8bb9ff),
-                action: rgb(0x2868dc),
+                paper: rgb(0x202225),
+                base: rgb(0x292c30),
+                muted: rgb(0x17191c),
+                ink: rgb(0xf2f3f5),
+                dim: rgb(0xb1b7bf),
+                line: rgb(0x35393f),
+                edge: rgb(0x474c52),
+                hover: rgb(0x30353b),
+                selected: rgb(0x24405c),
+                accent: rgb(0x8ec8ff),
+                action: rgb(0x1264ad),
                 warn: rgb(0xffc974),
                 red: rgb(0xff8b91),
                 green: rgb(0x59ddbb),
@@ -55,16 +55,16 @@ impl Colors {
             Self {
                 dark,
                 paper: Color32::WHITE,
-                base: rgb(0xf6f8fb),
-                muted: rgb(0xf2f5f9),
-                ink: rgb(0x192638),
-                dim: rgb(0x57687e),
-                line: rgb(0xe3e8ef),
-                edge: rgb(0xcdd6e1),
-                hover: rgb(0xeff4fb),
-                selected: rgb(0xe3efff),
-                accent: rgb(0x155dc9),
-                action: rgb(0x175fda),
+                base: rgb(0xf5f6f7),
+                muted: rgb(0xe9ebee),
+                ink: rgb(0x1b1d20),
+                dim: rgb(0x545b64),
+                line: rgb(0xe4e6e9),
+                edge: rgb(0xcfd3d8),
+                hover: rgb(0xedf0f3),
+                selected: rgb(0xdcecff),
+                accent: rgb(0x075da8),
+                action: rgb(0x0965b3),
                 warn: rgb(0x99600d),
                 red: rgb(0xc73546),
                 green: rgb(0x007e65),
@@ -78,14 +78,14 @@ impl Colors {
 
 pub fn category(ty: Category) -> Color32 {
     rgb(match ty {
-        Category::Video => 0x678df3,
-        Category::Images => 0x39c6b1,
-        Category::Audio => 0xb18af1,
-        Category::Documents => 0xf6bb56,
-        Category::Archives => 0xf58276,
-        Category::Apps => 0x43b8ed,
-        Category::Code => 0x8acc71,
-        Category::Other => 0x97a8bf,
+        Category::Video => 0x5285b9,
+        Category::Images => 0x309689,
+        Category::Audio => 0x9474b1,
+        Category::Documents => 0xcb9a45,
+        Category::Archives => 0xc46d56,
+        Category::Apps => 0x398eab,
+        Category::Code => 0x7f9b51,
+        Category::Other => 0x82909c,
     })
 }
 
@@ -159,7 +159,7 @@ pub fn install(ctx: &Context) {
             v.window_fill = p.paper;
             v.panel_fill = p.paper;
             v.window_stroke = Stroke::new(1., p.edge);
-            v.window_corner_radius = CornerRadius::same(10);
+            v.window_corner_radius = CornerRadius::same(7);
             v.menu_corner_radius = CornerRadius::same(7);
             v.hyperlink_color = p.accent;
             v.extreme_bg_color = p.base;
@@ -315,6 +315,7 @@ pub enum Kind {
     Danger,
     Active,
     Tab(bool),
+    Segment(bool),
     Disabled,
 }
 pub fn button(
@@ -339,7 +340,11 @@ pub fn button(
     } else {
         title
     };
-    r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+    r.widget_info(|| match kind {
+        Kind::Tab(value) => WidgetInfo::selected(Role::Tab, enabled, value, name),
+        Kind::Segment(value) => WidgetInfo::selected(Role::RadioButton, enabled, value, name),
+        _ => WidgetInfo::labeled(Role::Button, enabled, name),
+    });
     if enabled {
         r = r.on_hover_cursor(CursorIcon::PointingHand);
     }
@@ -365,8 +370,14 @@ pub fn button(
             Color32::TRANSPARENT,
             Color32::TRANSPARENT,
         ),
+        Kind::Segment(true) => (p.ink, if p.dark { p.edge } else { p.paper }, p.line),
+        Kind::Segment(false) => (
+            if hot { p.ink } else { p.dim },
+            if hot { p.hover } else { Color32::TRANSPARENT },
+            Color32::TRANSPARENT,
+        ),
         Kind::Tab(active) => (
-            if active { p.accent } else { p.dim },
+            if active || hot { p.ink } else { p.dim },
             if hot { p.hover } else { Color32::TRANSPARENT },
             Color32::TRANSPARENT,
         ),
@@ -382,7 +393,7 @@ pub fn button(
         rect
     };
     ui.painter()
-        .rect(bounds, 5., fill, Stroke::new(1., edge), StrokeKind::Inside);
+        .rect(bounds, 4., fill, Stroke::new(1., edge), StrokeKind::Inside);
     if kind == Kind::Tab(true) {
         ui.painter().rect_filled(
             slot(rect.left() + 5., rect.bottom() - 2., rect.width() - 10., 2.),
@@ -390,7 +401,12 @@ pub fn button(
             p.accent,
         );
     }
-    let font = bold(13.);
+    let font = match kind {
+        Kind::Segment(true) => bold(12.5),
+        Kind::Segment(false) => regular(12.5),
+        Kind::Primary | Kind::Danger | Kind::Tab(true) => bold(13.),
+        _ => regular(13.),
+    };
     let offset = if icon.is_empty() { 0. } else { 22. };
     if !icon.is_empty() && !title.is_empty() {
         let width = ui
@@ -424,6 +440,45 @@ pub fn button(
     } else {
         r.on_hover_text(tip)
     }
+}
+
+/// One visible, mutually exclusive choice per segment. Keep the geometry
+/// identical in the list, map and settings, including the keyboard focus ring.
+pub fn segments<T: Copy + Eq>(
+    ui: &Ui,
+    rect: Rect,
+    id: &str,
+    current: T,
+    choices: &[(T, &str, &str)],
+) -> Option<T> {
+    let p = Colors::of(ui);
+    ui.painter().rect_filled(rect, 5., p.muted);
+    let inner = rect.shrink(2.);
+    let width = inner.width() / choices.len() as f32;
+    let mut picked = None;
+    for (i, &(value, title, hint)) in choices.iter().enumerate() {
+        let cell = slot(
+            inner.left() + width * i as f32,
+            inner.top(),
+            width,
+            inner.height(),
+        );
+        if button(
+            ui,
+            cell,
+            (id, i),
+            "",
+            title,
+            hint,
+            Kind::Segment(current == value),
+        )
+        .clicked()
+            && value != current
+        {
+            picked = Some(value);
+        }
+    }
+    picked
 }
 
 pub fn action(ui: &mut Ui, icon: &str, text: &str, hint: &str, danger: bool) -> bool {
