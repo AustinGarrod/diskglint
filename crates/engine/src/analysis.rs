@@ -104,6 +104,14 @@ pub enum Column {
     Modified,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TypeColumn {
+    Extension,
+    Files,
+    #[default]
+    Size,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Query {
     pub view: View,
@@ -112,6 +120,8 @@ pub struct Query {
     pub minimum: u64,
     pub column: Column,
     pub ascending: bool,
+    pub type_column: TypeColumn,
+    pub type_ascending: bool,
     pub expanded: HashSet<Id>,
 }
 
@@ -135,6 +145,22 @@ impl Query {
         };
         self.column = column;
     }
+    pub fn sort_types(&mut self, column: TypeColumn) {
+        self.type_ascending = if self.type_column == column {
+            !self.type_ascending
+        } else {
+            column == TypeColumn::Extension
+        };
+        self.type_column = column;
+    }
+}
+
+fn positions_by_type(order: &[usize]) -> Vec<usize> {
+    let mut positions = vec![0; order.len()];
+    for (row, &kind) in order.iter().enumerate() {
+        positions[kind] = row;
+    }
+    positions
 }
 
 #[derive(Debug)]
@@ -222,10 +248,7 @@ impl Index {
                 .cmp(&types[a].bytes)
                 .then_with(|| types[a].extension.cmp(&types[b].extension))
         });
-        let mut type_positions = vec![0; type_order.len()];
-        for (i, &ty) in type_order.iter().enumerate() {
-            type_positions[ty] = i;
-        }
+        let type_positions = positions_by_type(&type_order);
         Self {
             tree,
             scope,
@@ -242,12 +265,6 @@ impl Index {
     pub fn file_type(&self, id: Id) -> Option<&FileType> {
         self.types.get(self.types_by_id[id as usize] as usize)
     }
-    pub fn type_row(&self, id: Id) -> Option<usize> {
-        self.type_positions
-            .get(self.types_by_id[id as usize] as usize)
-            .copied()
-    }
-
     pub fn children(&self, id: Id) -> &[Id] {
         let range = self.tree[id].children();
         &self.children[range.start as usize..range.end as usize]
@@ -347,12 +364,36 @@ impl Index {
                 positions[id as usize] = i as Id;
             }
         }
+        // The treemap always packs types by decreasing weight. Sorting the
+        // legend must not move the user's spatial landmarks.
+        let sorted_types = if query.type_column == TypeColumn::Size && !query.type_ascending {
+            None
+        } else {
+            let mut order = self.type_order.clone();
+            order.par_sort_unstable_by(|&a, &b| {
+                let (a, b) = (&self.types[a], &self.types[b]);
+                let sort = match query.type_column {
+                    TypeColumn::Extension => a.extension.cmp(&b.extension),
+                    TypeColumn::Files => a.count.cmp(&b.count),
+                    TypeColumn::Size => a.bytes.cmp(&b.bytes),
+                };
+                (if query.type_ascending {
+                    sort
+                } else {
+                    sort.reverse()
+                })
+                .then_with(|| a.extension.cmp(&b.extension))
+            });
+            let positions = positions_by_type(&order);
+            Some((order, positions))
+        };
         Listing {
             query,
             rows,
             depths,
             highlights,
             type_matches,
+            sorted_types,
             positions,
         }
     }
@@ -365,10 +406,26 @@ pub struct Listing {
     depths: Vec<u32>,
     highlights: Vec<bool>,
     type_matches: Vec<bool>,
+    sorted_types: Option<(Vec<usize>, Vec<usize>)>,
     positions: Vec<Id>,
 }
 
 impl Listing {
+    pub fn type_order<'a>(&'a self, index: &'a Index) -> &'a [usize] {
+        self.sorted_types
+            .as_ref()
+            .map_or(&index.type_order, |(order, _)| order)
+    }
+    pub fn type_position(&self, index: &Index, kind: usize) -> Option<usize> {
+        self.sorted_types
+            .as_ref()
+            .map_or(&index.type_positions, |(_, positions)| positions)
+            .get(kind)
+            .copied()
+    }
+    pub fn type_row(&self, index: &Index, id: Id) -> Option<usize> {
+        self.type_position(index, index.types_by_id[id as usize] as usize)
+    }
     pub fn type_highlighted(&self, slot: usize) -> bool {
         self.type_matches.is_empty() || self.type_matches[slot]
     }

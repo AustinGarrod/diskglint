@@ -282,7 +282,13 @@ impl App {
         self.selected = id;
         self.scroll_top = true;
         self.scroll_to = None;
-        self.query = Query::default();
+        self.query = Query {
+            type_column: self.query.type_column,
+            type_ascending: self.query.type_ascending,
+            ..Default::default()
+        };
+        self.type_jump = Some(0);
+        self.last_type_selection = None;
         self.submit(id);
     }
     fn history(&mut self, back: bool) {

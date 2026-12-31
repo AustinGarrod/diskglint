@@ -1,5 +1,5 @@
 use super::*;
-use diskglint_engine::{Category, FileType, Index};
+use diskglint_engine::{Category, FileType, Index, TypeColumn};
 
 #[derive(Clone, Copy)]
 struct Columns {
@@ -81,6 +81,70 @@ fn split(ui: &Ui, r: Rect, horizontal: bool) -> Response {
             .rect_filled(Rect::from_center_size(r.center(), vec2(3., 30.)), 1., color);
     }
     response
+}
+
+fn sort_header(ui: &Ui, cell: Rect, title: &str, types: bool, ascending: Option<bool>) -> bool {
+    if cell.width() < 10. {
+        return false;
+    }
+    let p = Colors::of(ui);
+    let resp = ui
+        .interact(
+            cell,
+            ui.scope_id().with(("sort", types, title)),
+            Sense::click(),
+        )
+        .on_hover_cursor(CursorIcon::PointingHand);
+    let direction = match ascending {
+        Some(true) => ", ascending",
+        Some(false) => ", descending",
+        None => "",
+    };
+    let target = if types { "Sort types by" } else { "Sort by" };
+    resp.widget_info(|| {
+        WidgetInfo::labeled(Role::Button, true, format!("{target} {title}{direction}"))
+    });
+    if resp.hovered() {
+        ui.painter().rect_filled(cell, 3., p.hover);
+    }
+    let left = matches!(title, "Name" | "Extension");
+    let mut rect = cell;
+    if let Some(ascending) = ascending {
+        let cx = if left {
+            let text_width = ui
+                .painter()
+                .layout_no_wrap(title.to_owned(), bold(12.), p.ink)
+                .size()
+                .x;
+            cell.left() + text_width + 11.
+        } else {
+            cell.right() - 6.
+        };
+        glyph(
+            ui,
+            pos2(cx, cell.center().y),
+            if ascending {
+                icon::CARET_UP
+            } else {
+                icon::CARET_DOWN
+            },
+            12.,
+            p.accent,
+        );
+        if !left {
+            rect.max.x -= 15.;
+        }
+    }
+    label(
+        ui,
+        rect,
+        title,
+        bold(12.),
+        if ascending.is_some() { p.accent } else { p.dim },
+        if left { Align::Min } else { Align::Max },
+    );
+    focus(ui, &resp);
+    resp.clicked()
 }
 
 fn type_icon(ty: &FileType) -> &'static str {
@@ -270,79 +334,26 @@ impl App {
             (Column::Size, "Size"),
             (Column::Files, "Files"),
             (Column::Modified, "Modified"),
+            (Column::Size, "Share"),
         ] {
-            let cell = cols.slice(header, col);
-            if cell.width() < 10. {
-                continue;
-            }
-            let resp = ui
-                .interact(cell, ui.scope_id().with(("sort", title)), Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand);
-            let current = col == self.query.column;
-            let sort_label = if current {
-                if self.query.ascending {
-                    "ascending"
-                } else {
-                    "descending"
-                }
+            let cell = if title == "Share" {
+                cols.share_rect(header)
             } else {
-                ""
+                cols.slice(header, col)
             };
-            resp.widget_info(|| {
-                WidgetInfo::labeled(Role::Button, true, format!("Sort by {title} {sort_label}"))
-            });
-            if resp.clicked() {
+            let active = col == self.query.column && title != "Share";
+            if sort_header(
+                ui,
+                cell,
+                title,
+                false,
+                active.then_some(self.query.ascending),
+            ) {
                 self.query.sort(col);
                 self.scroll_to = Some(self.selected);
                 self.update_view(true);
             }
-            if resp.hovered() {
-                ui.painter().rect_filled(cell, 3., p.hover);
-            }
-            let mut rect = cell;
-            if current {
-                let cx = if col == Column::Name {
-                    cell.left() + 46.
-                } else {
-                    cell.right() - 6.
-                };
-                glyph(
-                    ui,
-                    pos2(cx, cell.center().y),
-                    if self.query.ascending {
-                        icon::CARET_UP
-                    } else {
-                        icon::CARET_DOWN
-                    },
-                    12.,
-                    p.accent,
-                );
-                if col != Column::Name {
-                    rect.max.x -= 15.;
-                }
-            }
-            label(
-                ui,
-                rect,
-                title,
-                bold(12.),
-                if current { p.accent } else { p.dim },
-                if col == Column::Name {
-                    Align::Min
-                } else {
-                    Align::Max
-                },
-            );
-            focus(ui, &resp);
         }
-        label(
-            ui,
-            cols.share_rect(header),
-            "Share",
-            bold(12.),
-            p.dim,
-            Align::Max,
-        );
         let main = slot(
             x,
             header.bottom(),
@@ -679,25 +690,25 @@ impl App {
         ui.painter().rect_filled(hdr, 0., p.base);
         hline(ui, x, r.right(), hdr.top(), p.line);
         hline(ui, x, r.right(), hdr.bottom(), p.line);
-        for (l, right, text) in [
-            (x + 16., count_x, "Extension"),
-            (count_x, size_x, "Files"),
-            (size_x, percent_x, "Size"),
-            (percent_x, end, "Share"),
+        for (l, right, title, col) in [
+            (x + 16., count_x, "Extension", TypeColumn::Extension),
+            (count_x, size_x, "Files", TypeColumn::Files),
+            (size_x, percent_x, "Size", TypeColumn::Size),
+            (percent_x, end, "Share", TypeColumn::Size),
         ] {
-            if right > l {
-                label(
-                    ui,
-                    slot(l, hdr.top(), right - l, hdr.height()),
-                    text,
-                    bold(12.),
-                    p.dim,
-                    if text == "Extension" {
-                        Align::Min
-                    } else {
-                        Align::Max
-                    },
-                );
+            let cell = slot(l, hdr.top(), right - l, hdr.height());
+            let active = self.query.type_column == col && title != "Share";
+            if sort_header(
+                ui,
+                cell,
+                title,
+                true,
+                active.then_some(self.query.type_ascending),
+            ) {
+                self.query.sort_types(col);
+                self.last_type_selection = None;
+                self.type_jump = Some(0);
+                self.update_view(false);
             }
         }
         let bound = slot(x, hdr.bottom(), w, r.bottom() - hdr.bottom());
@@ -713,21 +724,23 @@ impl App {
             .auto_shrink([false, false]);
         if self.last_type_selection != Some(self.selected) && self.requested.is_none() {
             self.last_type_selection = Some(self.selected);
-            if let Some(pos) = index.type_row(self.selected) {
+            if let Some(pos) = data.list.type_row(index, self.selected) {
                 self.type_jump = Some(pos);
             }
         }
-        if let Some(pos) = self.type_jump.take()
+        if self.requested.is_none()
+            && let Some(pos) = self.type_jump.take()
             && (!self.visible_types.contains(&pos) || pos == 0)
         {
             scroll = scroll.vertical_scroll_offset(
                 ((pos as f32 + 0.5) * height - bound.height() / 2.).max(0.),
             );
         }
-        scroll.show_rows(&mut body, height, index.type_order.len(), |ui, range| {
+        let order = data.list.type_order(index);
+        scroll.show_rows(&mut body, height, order.len(), |ui, range| {
             self.visible_types = range.clone();
             for row in range {
-                let kind = index.type_order[row];
+                let kind = order[row];
                 let ty = &index.types[kind];
                 let (area, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
                 let resp = ui

@@ -454,3 +454,28 @@ fn large_scan_stays_interactive() {
     settle(&mut h);
     assert_eq!(h.state().data.as_ref().unwrap().list.rows.len(), 250);
 }
+
+#[test]
+fn sorting_the_extension_list_preserves_map_order_and_filter_target() {
+    let (_dir, mut h) = fixture();
+    let index = h.state().data.as_ref().unwrap().index.clone();
+    let original = index.type_order.clone();
+    click(&mut h, "Sort types by Extension");
+    let data = h.state().data.as_ref().unwrap();
+    assert!(Arc::ptr_eq(&index, &data.index));
+    let order = data.list.type_order(&index);
+    assert_eq!(index.types[order[0]].extension, "csv");
+    assert_eq!(index.type_order, original);
+    assert_eq!(data.list.type_position(&index, original[0]), Some(3));
+    click(&mut h, "By folder");
+    let at = h.get_by_label_contains("File type map.").rect().min + vec2(11., 18.);
+    point(&mut h, at);
+    assert_eq!(h.state().query.extension.as_deref(), Some("mp4"));
+    click(&mut h, "Sort types by Files");
+    assert_eq!(
+        h.state().query.type_column,
+        diskglint_engine::TypeColumn::Files
+    );
+    click(&mut h, "Sort by Share");
+    assert!(h.state().query.ascending);
+}

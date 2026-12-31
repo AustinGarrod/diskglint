@@ -353,9 +353,11 @@ impl App {
             self.map_hover = Some(tile.id);
             response = response.on_hover_cursor(CursorIcon::PointingHand);
             // A remainder is a visual group, never a target for a file action.
-            if response.secondary_clicked() && tile.more == 0 {
-                self.map.menu = Some(tile.id);
-                self.select(tile.id, true);
+            if response.secondary_clicked() {
+                self.map.menu = (tile.more == 0).then_some(tile.id);
+                if tile.more == 0 {
+                    self.select(tile.id, true);
+                }
             }
             if response.clicked() {
                 self.select(tile.id, true);
@@ -774,7 +776,7 @@ impl App {
             && let Some(ty) = index.types.get(part.id as usize)
         {
             if response.clicked() {
-                self.type_jump = Some(parts.iter().position(|p| p.id == part.id).unwrap_or(0));
+                self.type_jump = data.list.type_position(index, part.id as usize);
                 self.filter_type(&ty.extension, index.scope);
             }
             response

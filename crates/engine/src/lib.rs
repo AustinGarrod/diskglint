@@ -8,7 +8,7 @@ mod platform;
 mod report;
 mod scan;
 
-pub use analysis::{Category, Column, FileType, Index, Listing, Query, View};
+pub use analysis::{Category, Column, FileType, Index, Listing, Query, TypeColumn, View};
 pub use model::{Id, Metric, Node, Omissions, Problem, ROOT, Tree, UserPath};
 pub use platform::{Volume, volumes};
 pub use report::export_csv;
