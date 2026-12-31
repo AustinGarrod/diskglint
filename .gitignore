@@ -1,0 +1,10 @@
+/target/
+/dist/
+/.local/
+.DS_Store
+Thumbs.db
+*.pdb
+*.dSYM/
+*.user
+.idea/
+.vscode/
