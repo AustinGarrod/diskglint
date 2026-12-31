@@ -400,6 +400,19 @@ This workload measures warm metadata reads for very small files in evenly
 sized folders. Whole-volume scans, other filesystems and cold caches can
 behave differently.
 
+Two additional APFS samples used the same worker count, warm-up and
+interleaved five-run method. These results show how much the relative
+speedup varied with the number of entries per directory.
+
+| Layout | First view on `c244e96` | First view on `ca3a668` |
+| --- | ---: | ---: |
+| 65,537 files in a single folder | 184.2 ms | 130.9 ms |
+| 16,384 folders with one file each | 261.8 ms | 232.4 ms |
+
+Across the two samples, each universal slice exported 98,307 data rows
+including the two roots. Relative paths, file sizes, file allocations,
+modification times and root totals matched an independent enumeration.
+
 A separate trace reported 4,001 known folders including the root and a
 312 ms maximum gap between observed changes during enumeration. The
 optimized arm64 desktop harness cancelled after 10,000 files, retained
@@ -448,6 +461,17 @@ done
 ./target/release/examples/trace_scan "$sample" 8
 DISKGLINT_LARGE="$sample" cargo test -p diskglint --bin diskglint \
   --release --locked large_scan_stays_interactive -- --ignored --nocapture
+```
+
+To vary the directory layout, use two fresh sibling samples under the
+same temporary directory. For the first one, scan the collection itself
+so that all files are direct children of the root.
+
+```sh
+./target/release/examples/populate "$work/Wide" 1 65537
+./target/release/examples/populate "$work/Groups" 16384 1
+./target/release/examples/measure "$work/Wide/collection-00000" 8 --views
+./target/release/examples/measure "$work/Groups" 8 --views
 ```
 
 After reviewing the path, remove only the generated benchmark directory.
