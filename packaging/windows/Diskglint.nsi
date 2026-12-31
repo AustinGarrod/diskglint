@@ -26,6 +26,8 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_ICON "..\..\assets\diskglint.ico"
 !define MUI_UNICON "..\..\assets\diskglint.ico"
 !define MUI_ABORTWARNING
+!define MUI_WELCOMEFINISHPAGE_BITMAP "sidebar.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP_STRETCH FitControl
 !define MUI_WELCOMEPAGE_TITLE "Install Diskglint"
 !define MUI_WELCOMEPAGE_TEXT "This will install Diskglint ${VERSION} for your Windows account and add a Start menu shortcut.$\r$\n$\r$\nClose any running copies of Diskglint before continuing.$\r$\n$\r$\nDestination$\r$\n$INSTDIR"
 !insertmacro MUI_PAGE_WELCOME
