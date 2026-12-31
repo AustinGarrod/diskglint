@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleDisplayName</key><string>Diskglint</string>
+    <key>CFBundleExecutable</key><string>Diskglint</string>
+    <key>CFBundleIconFile</key><string>diskglint.icns</string>
+    <key>CFBundleIdentifier</key><string>ca.austingarrod.diskglint</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>Diskglint</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+    <key>CFBundleVersion</key><string>@VERSION@</string>
+    <key>CFBundleSupportedPlatforms</key>
+    <array><string>MacOSX</string></array>
+    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Austin Garrod</string>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>Diskglint reads item names and sizes on the Desktop when you include it in a scan.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>Diskglint reads item names and sizes in Documents when you include it in a scan.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>Diskglint reads item names and sizes in Downloads when you include it in a scan.</string>
+    <key>NSNetworkVolumesUsageDescription</key>
+    <string>Diskglint measures the folders you select on network volumes.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>Diskglint measures the folders you select on external drives.</string>
+</dict>
+</plist>
