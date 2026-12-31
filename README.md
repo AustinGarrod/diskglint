@@ -47,7 +47,8 @@ indexing service or sign-in.
 **macOS** — Apple Silicon and Intel source targets and a
 [local bundle script](docs/releasing.md#macos-development-builds) are included.
 Both targets have been type-checked from Windows. Native build, launch,
-Finder and Trash verification are pending. There is no Mac binary in this release.
+Finder and Trash verification are [tracked here](https://github.com/AustinGarrod/diskglint/issues/1).
+There is no Mac binary in this release.
 
 ## Explore space from different angles
 
@@ -82,6 +83,8 @@ median of five warm scans of **one million small files** was **217 ms**.
 Peak working set through scanning was about **105 MiB**. These figures
 cover the engine on a generated NTFS fixture. A mixed Windows system
 directory took several seconds. See the [measurements, variation and test method](docs/validation.md).
+The [published package checks](docs/validation.md#published-release-verification)
+cover the actual downloads.
 
 ## Build from source
 

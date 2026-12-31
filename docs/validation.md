@@ -98,6 +98,32 @@ restriction and confirmed a responsive window and graphics initialization.
 This host has developer tools installed. No clean virtual machine, code
 signing, SmartScreen reputation or multi-version OS matrix was tested.
 
+### Published release verification
+
+The [1.0.0 release](https://github.com/AustinGarrod/diskglint/releases/tag/v1.0.0)
+points to [097251b](https://github.com/AustinGarrod/diskglint/commit/097251b25270a20faaa49422f7d979e2b854ebf2).
+A fresh copy of the public source archive passed all 30 routine tests
+with `cargo test --workspace --locked --offline` using the local Cargo cache.
+
+All three assets were downloaded using GitHub CLI and independently
+over anonymous HTTPS. The files matched the local release outputs and
+GitHub’s recorded SHA-256 digests.
+
+| Windows x64 download | SHA-256 |
+| --- | --- |
+| Installer | `bb15770d17422798e346e150e922d0020176089cff58f53fc9f09a4801241473` |
+| Portable ZIP | `38981add850f24acaa92ac899bcba297b3f2a3d829ebe9aa7281e239ea9a1bd0` |
+
+The downloaded installer passed the per-user installation, reinstall and
+removal checks. Both versions scanned a Unicode test folder, exported a
+report and refused to overwrite it. The anonymous portable download created
+a responsive Diskglint window and loaded graphics modules with only
+Windows system directories on PATH. The same executable exported a
+4,110-file, 28-folder sparse fixture (144,029,696,876 logical bytes,
+23,350,096 reported allocated bytes). A separate junction fixture produced
+exit code 3 and a partial report without traversing the junction. The full
+interaction suite ran against the source build.
+
 ### Tooling and platform status
 
 Formatting, Clippy with warnings denied, Rust documentation and Windows

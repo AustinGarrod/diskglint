@@ -223,7 +223,9 @@ Command+Backspace. The Mac bindings still need native verification.
   sanitized on screen. Dates use the time offset captured at
   startup, so daylight-saving boundaries can affect the displayed day.
 - A compatible graphics driver is needed. Windows 11 x64 is the tested
-  desktop. Screen reader and macOS acceptance testing remain open.
+  desktop. [Screen reader](https://github.com/AustinGarrod/diskglint/issues/2)
+  and [macOS](https://github.com/AustinGarrod/diskglint/issues/1) acceptance
+  testing remain open.
 - Preferences are stored in
   `%LOCALAPPDATA%\AustinGarrod\Diskglint\config\preferences.json` on
   Windows and under `~/Library/Application Support/ca.AustinGarrod.Diskglint/`
