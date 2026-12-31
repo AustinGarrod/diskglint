@@ -92,6 +92,15 @@ impl Preferences {
         Ok(())
     }
 
+    pub fn delta(&self, before: u64, after: u64) -> String {
+        let sign = match after.cmp(&before) {
+            std::cmp::Ordering::Equal => "",
+            std::cmp::Ordering::Greater => "+",
+            std::cmp::Ordering::Less => "−",
+        };
+        format!("{sign}{}", self.bytes(after.abs_diff(before)))
+    }
+
     pub fn bytes(&self, value: u64) -> String {
         let (step, labels) = if self.binary {
             (1024., ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"])

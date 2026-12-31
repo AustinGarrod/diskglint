@@ -32,7 +32,7 @@ pub enum Event {
     Preferences(io::Result<Preferences>, time::UtcOffset),
     Volumes(Vec<Volume>),
     Picked(Option<PathBuf>),
-    Finished(Result<Option<Ready>, String>),
+    Finished(Arc<Progress>, Result<Option<Ready>, String>),
     View(u64, Arc<Data>),
     Message(String),
     Error(String),
@@ -45,6 +45,7 @@ pub enum Target {
         data: Arc<Data>,
         folder: Id,
         selected: Id,
+        query: Query,
     },
     Recycle {
         data: Arc<Data>,
@@ -214,7 +215,7 @@ impl Workers {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 build(target, &prefs, &progress, &mut recycled)
             }));
-            Event::Finished(match result {
+            let result = match result {
                 Ok(Ok(ready)) if !progress.cancelled() => Ok(Some(ready)),
                 Ok(Ok(_)) => Ok(None),
                 Ok(Err(e)) if e.kind() == io::ErrorKind::Interrupted && !recycled => Ok(None),
@@ -225,7 +226,8 @@ impl Workers {
                 Err(_) => {
                     Err("Processing stopped unexpectedly. Try scanning a smaller folder.".into())
                 }
-            })
+            };
+            Event::Finished(progress, result)
         });
     }
 }
@@ -244,9 +246,10 @@ fn build(
             data,
             folder,
             selected,
+            query,
         } => {
             let tree = engine::rescan(&data.index.tree, folder, &options, progress)?;
-            (tree, Some((data, selected)))
+            (tree, Some((data, selected, query)))
         }
         Target::Recycle { data, id } => {
             let previous = &data.index.tree;
@@ -256,29 +259,38 @@ fn build(
             *recycled = true;
             options.patterns = previous.patterns().to_vec();
             let tree = engine::rescan(previous, parent, &options, progress)?;
-            (tree, Some((data, parent)))
+            let query = data.list.query.clone();
+            (tree, Some((data, parent, query)))
         }
     };
     let mut scope = ROOT;
     let mut selected = ROOT;
     let mut query = Query::default();
-    if let Some((prev, old_selection)) = old {
+    if let Some((prev, old_selection, prior_query)) = old {
         let remap = |id| tree.find(&prev.index.tree.path(id));
         scope = remap(prev.index.scope)
             .filter(|&id| tree[id].is_dir())
             .unwrap_or(ROOT);
         selected = remap(old_selection).unwrap_or(scope);
-        query = prev.list.query.clone();
-        query.expanded = prev
-            .list
-            .query
+        query = prior_query;
+        query.expanded = query
             .expanded
             .iter()
             .filter_map(|&id| remap(id))
+            .filter(|&id| tree[id].is_dir())
             .collect();
     }
+    if progress.cancelled() {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
     let index = Arc::new(Index::new(Arc::new(tree), scope, prefs.metric));
+    if progress.cancelled() {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
     let list = index.list(query);
+    if selected != scope && list.position(selected).is_none() {
+        selected = scope;
+    }
     Ok(Ready {
         data: Arc::new(Data { index, list }),
         selected,

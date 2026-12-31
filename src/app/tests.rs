@@ -228,6 +228,12 @@ fn context_menus_refresh_only_the_target_and_cancel_is_non_destructive() {
     click(&mut h, "Rescan this folder");
     let data = h.state().data.as_ref().unwrap();
     assert_eq!(data.index.tree[ROOT].files(), 5);
+    let change = h.state().change.as_ref().unwrap();
+    assert_eq!(change.folder, "Films");
+    assert_eq!(change.before.files(), 4);
+    let before = change.before.size(Metric::Logical);
+    let after = data.index.tree[ROOT].size(Metric::Logical);
+    assert_eq!(h.state().prefs.delta(before, after), "+3 B");
     h.get_by_label_contains("budget.csv, file")
         .click_secondary();
     h.run_steps(5);
@@ -322,6 +328,7 @@ fn invalid_exclusions_stay_visible_and_edits_apply_on_rescan() {
     key(&mut h, Key::F5);
     let tree = &h.state().data.as_ref().unwrap().index.tree;
     assert_eq!(tree.omissions().excluded, 1);
+    assert!(h.state().change.as_ref().unwrap().rules_changed);
     assert_eq!(tree[ROOT].files(), 3);
     let folder = tree.find(&tree.root().join("Films")).unwrap();
     h.state_mut().confirm(folder);
@@ -354,11 +361,19 @@ fn cancel_and_resume_while_the_scan_is_active() {
         started: Instant::now(),
         title: "Scanning test".into(),
         recycle: false,
+        refreshed: None,
     });
     h.run_steps(4);
     h.get_by_label("Cancel").click();
     h.run_steps(3);
     assert!(progress.cancelled());
+    assert!(h.state().running.is_none());
+    let ctx = h.ctx.clone();
+    h.state_mut().event(
+        &ctx,
+        Event::Finished(progress.clone(), Err("late response".into())),
+    );
+    assert!(h.state().dialog.is_none());
     h.state().workers.scan(
         Target::Open(original.index.tree.root().into()),
         Preferences::default(),
@@ -478,4 +493,52 @@ fn sorting_the_extension_list_preserves_map_order_and_filter_target() {
     );
     click(&mut h, "Sort by Share");
     assert!(h.state().query.ascending);
+}
+
+#[test]
+fn mouse_selection_then_keys_and_breadcrumbs() {
+    let (_dir, mut h) = fixture();
+    h.get_by_label_contains("Films, folder").click();
+    h.run_steps(3);
+    key(&mut h, Key::Space);
+    assert!(matches!(h.state().dialog, Some(Dialog::Details(_))));
+    key(&mut h, Key::Escape);
+    key(&mut h, Key::Enter);
+    let data = h.state().data.as_ref().unwrap();
+    assert_eq!(data.index.tree.name(data.index.scope), "Films");
+    let root = data.index.tree.name(ROOT).to_string();
+    click(&mut h, &root);
+    assert_eq!(h.state().data.as_ref().unwrap().index.scope, ROOT);
+}
+
+#[test]
+fn drive_selection_empty_folder_and_keyboard_minimum_filter() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = Harness::builder()
+        .with_size(vec2(780., 500.))
+        .build_eframe(|cc| App::new(cc, None));
+    settle(&mut h);
+    h.state_mut().volumes = Some(vec![Volume {
+        path: dir.path().to_path_buf(),
+        label: "Sample".into(),
+        format: "Test".into(),
+        total: 12_000_000,
+        free: 5_000_000,
+    }]);
+    h.run_steps(3);
+    h.get_by_label_contains("Scan Sample").click();
+    h.run_steps(4);
+    settle(&mut h);
+    assert_eq!(h.state().data.as_ref().unwrap().index.tree.len(), 1);
+    fs::write(dir.path().join("big"), vec![0; 1_100_000]).unwrap();
+    fs::write(dir.path().join("small"), b"_").unwrap();
+    key(&mut h, Key::F5);
+    click(&mut h, "Filter files and folders");
+    click(&mut h, "At least 1.0 MB");
+    assert_eq!(h.state().data.as_ref().unwrap().list.rows.len(), 1);
+    key(&mut h, Key::Escape);
+    assert_eq!(h.state().data.as_ref().unwrap().list.rows.len(), 2);
+    click(&mut h, "Scan a drive");
+    click(&mut h, "Return to drives");
+    assert!(h.state().data.is_none());
 }

@@ -349,6 +349,9 @@ impl App {
                 || ui.input(|i| i.key_pressed(Key::Escape)))
         {
             g.cancel();
+            self.running = None;
+            self.toast("Scan cancelled");
+            ui.ctx().request_repaint();
         }
     }
 }

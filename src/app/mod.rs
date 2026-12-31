@@ -25,6 +25,13 @@ struct Running {
     started: Instant,
     title: String,
     recycle: bool,
+    refreshed: Option<Item>,
+}
+
+struct Change {
+    before: diskglint_engine::Node,
+    folder: String,
+    rules_changed: bool,
 }
 
 enum Dialog {
@@ -50,6 +57,7 @@ pub struct App {
     message: Option<(String, Instant)>,
     picking: bool,
     elapsed: Duration,
+    change: Option<Change>,
     query: Query,
     revision: u64,
     requested: Option<Item>,
@@ -100,6 +108,7 @@ impl App {
             message: None,
             picking: false,
             elapsed: Duration::ZERO,
+            change: None,
             query: Query::default(),
             revision: 0,
             requested: None,
@@ -148,14 +157,40 @@ impl App {
                 }
             }
             Event::Volumes(list) => self.volumes = Some(list),
-            Event::Finished(result) => {
-                self.running = None;
+            Event::Finished(progress, result) => {
+                // A cancelled worker can finish a slow OS call after the next
+                // scan has started. It must never replace a newer snapshot.
+                if !self
+                    .running
+                    .as_ref()
+                    .is_some_and(|job| Arc::ptr_eq(&job.progress, &progress))
+                {
+                    return;
+                }
+                let job = self.running.take().unwrap();
                 match result {
                     Err(e) => self.dialog = Some(Dialog::Error(e)),
                     Ok(None) => self.toast("Scan cancelled"),
                     Ok(Some(done)) => {
+                        self.change = job.refreshed.zip(self.data.as_ref()).map(|(folder, old)| {
+                            let previous = &old.index.tree;
+                            let path = previous.path(folder);
+                            let name = if folder == ROOT {
+                                "Entire scan".to_owned()
+                            } else {
+                                UserPath(path.strip_prefix(previous.root()).unwrap_or(&path))
+                                    .to_string()
+                            };
+                            Change {
+                                before: previous[ROOT],
+                                folder: display_name(&name),
+                                rules_changed: previous.patterns()
+                                    != done.data.index.tree.patterns(),
+                            }
+                        });
                         self.revision += 1;
                         self.requested = None;
+                        self.delay = None;
                         self.hover = None;
                         self.row_hover = None;
                         self.map_hover = None;
@@ -176,6 +211,20 @@ impl App {
                             } else {
                                 "Moved to Trash"
                             });
+                        } else if let Some(change) = self.change.as_ref() {
+                            if change.rules_changed {
+                                self.toast("Rescanned with new exclusions");
+                            } else {
+                                let metric = self.prefs.metric;
+                                let bytes =
+                                    self.data.as_ref().unwrap().index.tree[ROOT].size(metric);
+                                let delta = self.prefs.delta(change.before.size(metric), bytes);
+                                self.toast(format!(
+                                    "Rescan complete  ·  {} {}",
+                                    metric.label(),
+                                    delta
+                                ));
+                            }
                         }
                     }
                 }
@@ -221,14 +270,19 @@ impl App {
             Target::Recycle { .. } => "Checking and moving item".to_owned(),
         };
         let progress = Arc::new(Progress::default());
+        let refreshed = match &target {
+            Target::Open(_) => None,
+            Target::Refresh { folder, .. } => Some(*folder),
+            Target::Recycle { data, id } => Some(data.index.tree[*id].parent()),
+        };
         self.running = Some(Running {
             progress: progress.clone(),
             started: Instant::now(),
             title,
             recycle: matches!(target, Target::Recycle { .. }),
+            refreshed,
         });
         self.message = None;
-        self.delay = None;
         self.dialog = None;
         self.workers.scan(target, self.prefs.clone(), progress);
     }
@@ -243,6 +297,7 @@ impl App {
                 data,
                 folder,
                 selected: self.selected,
+                query: self.query.clone(),
             });
         } else {
             self.volumes = None;

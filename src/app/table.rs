@@ -525,7 +525,13 @@ impl App {
                 label(
                     ui,
                     path,
-                    display_name(&tree.name(node.parent())),
+                    {
+                        let parent = tree.path(node.parent());
+                        let relative = parent
+                            .strip_prefix(tree.path(index.scope))
+                            .unwrap_or(&parent);
+                        display_name(&UserPath(relative).to_string())
+                    },
                     regular(12.),
                     p.dim,
                     Align::Min,

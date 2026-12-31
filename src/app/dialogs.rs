@@ -134,10 +134,47 @@ impl App {
         let root = tree[ROOT];
         let omitted = tree.omissions();
         path_block(ui, tree.root());
+        if let Some(change) = &self.change {
+            section(ui, "Last rescan");
+            field(ui, "Rescanned", &change.folder);
+            if change.rules_changed {
+                subtitle(
+                    ui,
+                    "Exclusion rules changed. The new totals use a different set of items.",
+                );
+            } else {
+                for (metric, field_name) in [
+                    (Metric::Logical, "Logical change"),
+                    (Metric::Allocated, "On disk change"),
+                ] {
+                    field(
+                        ui,
+                        field_name,
+                        self.prefs
+                            .delta(change.before.size(metric), root.size(metric)),
+                    );
+                }
+                field(
+                    ui,
+                    "File count change",
+                    format!(
+                        "{:+}",
+                        i64::from(root.files()) - i64::from(change.before.files())
+                    ),
+                );
+                if root.partial() || change.before.partial() {
+                    subtitle(
+                        ui,
+                        "Some items were skipped. Changes only reflect the items counted in each scan.",
+                    );
+                }
+            }
+            ui.separator();
+        }
         section(ui, "Entire scan");
         field(
             ui,
-            "Time",
+            "Last scan time",
             format!("{:.3} seconds", self.elapsed.as_secs_f64()),
         );
         field(
