@@ -1,0 +1,27 @@
+Diskglint third-party Rust dependencies
+======================================
+
+This list covers the Windows and macOS build graph. Some packages are
+specific to one platform or used only while compiling. Additional typeface
+and icon notices are included with the application.
+
+Source for each unmodified dependency is available from the versioned
+crates.io page listed with its license. This includes option-ext under the
+Mozilla Public License 2.0.
+
+See Rust-Notices.html for the Rust standard library. The supplementary
+section at the end includes typefaces, icons, the Windows installer and
+notices for workspaces that distribute some crates without license files.
+The dispatch bindings are by Steven Sheldon under the MIT license.
+
+{{#each licenses}}
+------------------------------------------------------------------------
+{{name}} ({{id}})
+
+{{#each used_by}}
+{{crate.name}} {{crate.version}}    https://crates.io/crates/{{crate.name}}/{{crate.version}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}
