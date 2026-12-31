@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 globset = "0.4"
+hashbrown = { version = "0.17", default-features = false }
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
 csv = "1.4"

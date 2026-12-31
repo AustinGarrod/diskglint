@@ -357,7 +357,10 @@ fn splice(old: &Tree, target: Id, new: &Tree, progress: &Progress) -> io::Result
 /// lexicographically first in-scope name for each nonzero filesystem ID.
 fn account(tree: &mut Tree, progress: &Progress) -> io::Result<()> {
     progress.phase.store(Phase::Accounting as u8, Relaxed);
-    let mut owners: HashMap<[u8; 16], Id> = HashMap::with_capacity(tree.len());
+    // Store only 32-bit IDs. The 128-bit identity already lives in the arena.
+    use std::hash::{BuildHasher, RandomState};
+    let state = RandomState::new();
+    let mut owners: hashbrown::HashTable<Id> = hashbrown::HashTable::with_capacity(tree.len());
     for id in tree.ids() {
         if id % 4096 == 0 {
             progress.check()?;
@@ -377,7 +380,15 @@ fn account(tree: &mut Tree, progress: &Progress) -> io::Result<()> {
         if node.key == [0; 16] {
             continue;
         }
-        let owner = owners.entry(node.key).or_insert(id);
+        let key = node.key;
+        let owner = owners
+            .entry(
+                state.hash_one(key),
+                |&other| tree[other].key == key,
+                |&index| state.hash_one(tree[index].key),
+            )
+            .or_insert(id)
+            .into_mut();
         if *owner != id {
             let other = *owner;
             let earlier = tree.path(id) < tree.path(other);

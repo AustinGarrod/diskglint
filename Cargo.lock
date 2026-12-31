@@ -85,6 +85,7 @@ version = "1.0.0"
 dependencies = [
  "csv",
  "globset",
+ "hashbrown",
  "rayon",
  "serde",
  "sysinfo",
@@ -137,6 +138,12 @@ dependencies = [
  "regex-automata",
  "regex-syntax",
 ]
+
+[[package]]
+name = "hashbrown"
+version = "0.17.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "itoa"

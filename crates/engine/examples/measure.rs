@@ -33,6 +33,39 @@ fn main() -> io::Result<()> {
         elapsed.as_secs_f64() * 1000.,
         tree.len() as f64 / elapsed.as_secs_f64()
     );
+    memory();
+    if env::args().nth(3).as_deref() == Some("--views") {
+        use diskglint_engine::{Index, Query, View};
+        let start = Instant::now();
+        let index = Index::new(tree.into(), ROOT, Metric::Logical);
+        let initial = index.list(Query::default());
+        let built = start.elapsed();
+        let start = Instant::now();
+        let largest = index.list(Query {
+            view: View::Files,
+            ..Default::default()
+        });
+        let ranked = start.elapsed();
+        let start = Instant::now();
+        let matches = index.list(Query {
+            text: "asset-00001".to_string(),
+            ..Default::default()
+        });
+        println!(
+            "index_ms={:.1} tree_rows={} largest_ms={:.1} file_rows={} search_ms={:.1} matches={}",
+            built.as_secs_f64() * 1000.,
+            initial.rows.len(),
+            ranked.as_secs_f64() * 1000.,
+            largest.rows.len(),
+            start.elapsed().as_secs_f64() * 1000.,
+            matches.rows.len()
+        );
+        memory();
+    }
+    Ok(())
+}
+
+fn memory() {
     #[cfg(windows)]
     {
         use windows_sys::Win32::System::{
@@ -49,5 +82,4 @@ fn main() -> io::Result<()> {
             );
         }
     }
-    Ok(())
 }
