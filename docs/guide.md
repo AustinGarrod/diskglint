@@ -1,0 +1,231 @@
+# Using Diskglint
+
+[Home](../README.md) · [Installation](#install-and-verify) · [Reading sizes](#understand-the-totals) · [Shortcuts](#keyboard-shortcuts) · [Limits](#known-limitations)
+
+## Install and verify
+
+Get the Windows x64 [installer or portable ZIP](https://github.com/AustinGarrod/diskglint/releases/latest)
+and `SHA256SUMS.txt` from the same release. Version 1.0 was tested on
+Windows 11 x64. The binaries are unsigned. Windows may warn about an
+unknown publisher. Follow your device’s security policy.
+
+In PowerShell, run this from the download directory. Change the filename
+to the ZIP if you chose that package.
+
+```powershell
+$file = 'Diskglint-1.0.0-windows-x64-setup.exe'
+$sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+if ((Get-Content -LiteralPath .\SHA256SUMS.txt) -cnotcontains "$sum  $file") {
+    throw 'Checksum mismatch. Do not run this download.'
+}
+```
+
+A match checks your download against the release manifest. The checksum
+file has no independent signature.
+
+- **Setup** installs in `%LOCALAPPDATA%\Programs\Diskglint` and adds a
+  shortcut to your Start menu. Close Diskglint before installing a newer
+  version. Use **Settings → Apps → Installed apps** to uninstall.
+- **Portable ZIP** contains a folder with `Diskglint.exe` and notices.
+  Extract it before running. Close the app and remove the extracted folder
+  to uninstall. Both editions use the same user preferences.
+
+## Your first scan
+
+Choose **Scan** beside a drive or **Choose folder…** for a smaller location.
+You can also drop a folder on the window or pass a directory as the first
+argument to the executable. The arrow next to **Scan folder** lists drives
+and has a **Return to drives** command.
+
+The progress view shows the current location, elapsed time, file and
+folder counts and logical bytes seen so far. The bar indicates activity.
+The total number of items is unknown until enumeration finishes.
+**Cancel** or **Esc** returns to the previous snapshot. Pending operating
+system calls may finish in the background. A cancelled result cannot
+replace a later scan.
+
+At bottom left, select the scan time or the skipped count. **Scan details**
+shows the root path, totals, extra hard links, estimated allocations,
+exclusion patterns and a sample of any read errors. An unreadable root
+produces an error and leaves any existing scan available.
+
+## Find the space
+
+- **Tree** shows direct children. Click the disclosure arrows to expand
+  in place. **Largest files** and **Largest folders** compare items at
+  every depth under the current folder. Click column headers to sort.
+- **Treemap** gives more room to larger items. Folder headers provide
+  context. Colors identify categories such as images, archives and video.
+  The list and tooltips provide names, sizes and percentages independently
+  of color. Very small items can share a tile. Use the tree for exact values.
+- **Click a file tile** to open its ancestors in the list. A double-click
+  zooms into a folder or the containing folder of a nested file. A
+  double-click on a file directly in the current folder reveals it in the
+  file manager. Scroll up on a tile to zoom in and down to go up.
+  Use the breadcrumbs, Back, Forward or Up to change scope.
+- **File types** groups extensions without regard to case. Click a type
+  to filter, then click again to remove it. Sorting this pane leaves the
+  map in place. The **By folder** button switches to **By type**. This
+  view comes up automatically if the largest item is too small to draw.
+- **Search** matches part of a file or folder name, ignoring case. Add
+  a minimum size with the funnel. Active filters produce a flat list
+  and dim unrelated tiles. The map and percentages retain their full
+  folder context. Selecting a tile outside the result can clear filters
+  to locate the item. Changing folders starts a fresh view.
+- **Resize** the two dividers by dragging. The expand button gives the
+  map the whole workspace. The **…** menu hides or restores panes and
+  resets the layout. Preferences includes compact rows, reduced motion,
+  size units, appearance, scan workers and exclusions.
+
+## Understand the totals
+
+| Measurement | Meaning |
+| --- | --- |
+| Logical | Sum of file lengths for the names included in this scan. Each hard-link name counts. A sparse file may be mostly empty space. |
+| On disk | File allocations reported by the filesystem. One name carries each identified hard-linked allocation. A link icon marks a shared file. |
+| Share | Item size divided by the current folder’s total in the selected mode. Nested folders already include their descendants. |
+| Estimated | If an allocation cannot be obtained, the file’s logical length is used. Inspect the item or Scan details for the indication. |
+| Partial | At least one entry in the folder was skipped. This can be intentional, such as an exclusion or a link. |
+
+A hard link is another name for the same file. Diskglint attributes the
+allocation to the first native path in lexical order across the scan.
+Zooming keeps that owner. Rescanning can change it. Links outside the scan,
+shared blocks, compression, clones, snapshots, filesystem metadata and the
+Recycle Bin or Trash can all affect free space. Moving an item to the bin
+can leave the volume’s free space unchanged.
+
+The volume picker reports capacity and available space from the operating
+system. A folder scan adds up the files it could see. Switch to **On disk**
+for a closer view of their allocations. The two totals can still differ.
+
+## Rescan and review changes
+
+Right-click a folder and choose **Rescan this folder**. The equivalent
+action on a file rereads its parent. **F5** rescans the entire original
+location. Changes elsewhere only appear after those folders are scanned.
+After a refresh, open **Scan details** for the updated path and the change
+in logical size, allocation and file count across the snapshot.
+
+The comparison uses the previous scan in this window. If exclusion rules
+change, the next refresh covers the entire location and omits the comparison.
+The application does not keep a historical database.
+
+## Exclude paths
+
+Enter one glob per line in **Preferences → Scanning**. For example,
+
+```text
+node_modules
+*.tmp
+Projects/cache
+**/target/debug
+```
+
+Names without a slash match at every level. Paths containing a slash
+start at the scan root. `*` stays within one component and `**` can
+match multiple levels. Use forward slashes. Matches are case-insensitive
+on Windows. Matching a folder skips its whole subtree. Save and rescan
+to apply changes. Leave the worker setting at **Auto** unless you need
+to limit disk activity.
+
+## Reviewing a cleanup
+
+Press **Space** to inspect the full path. Use **Show in Explorer** or
+**Show in Finder** to check the item in context. Diskglint never runs a
+selected executable.
+
+**Move to Recycle Bin** or **Move to Trash** opens a confirmation for one
+item. Check the path, size and any descendant counts. After confirmation
+Diskglint checks the path and filesystem identity again. For a directory
+it reads the subtree again without exclusions and compares the contents.
+If an item has changed, rescan and review it again.
+
+The scan root, folders with omissions and targets without verifiable
+identities are protected. Windows also refuses ambiguous shell paths,
+UNC recycle targets and selected system locations. If the native recycling
+operation fails, Diskglint has no permanent-delete fallback. Restore items
+in the system bin. A move within a synchronized folder can propagate to
+other devices. Avoid cleanup while another process is replacing files.
+
+## Export a report
+
+**… → Export folder as CSV…** exports the current folder and all scanned
+descendants, including items outside active list filters. The first row
+after the header represents the current folder as `.`. Sizes are exact
+byte counts. Dates are Unix seconds. Columns flag partial results,
+estimates and hard links counted elsewhere. Treat a report as private
+because relative paths can identify people and projects.
+
+For unattended use, pass `--export FOLDER NEW_REPORT.csv` to the same
+executable. This uses default scan settings, independent of saved
+preferences. It writes a new file and refuses to replace an existing one.
+On Windows, use PowerShell to wait for the GUI-subsystem process and
+inspect its exit code.
+
+```powershell
+$exe = "$env:LOCALAPPDATA\Programs\Diskglint\Diskglint.exe"
+$folder = "$HOME\Downloads"
+$report = "$HOME\Downloads-sizes.csv"
+$arguments = '--export "{0}" "{1}"' -f $folder, $report
+$run = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru
+$run.ExitCode
+```
+
+| Code | Result |
+| --- | --- |
+| 0 | Report saved with no omissions |
+| 1 | Scan or write failed, including an existing destination |
+| 2 | Wrong arguments or missing `.csv` extension |
+| 3 | Report saved with skipped items, including links |
+
+## Keyboard shortcuts
+
+On macOS the code maps Ctrl to Command, Alt to Option and cleanup to
+Command+Backspace. The Mac bindings still need native verification.
+
+| Windows | Action |
+| --- | --- |
+| Ctrl+O | Choose a folder |
+| Ctrl+F | Search names |
+| Ctrl+R or F5 | Rescan the original location or refresh the drive list |
+| Up / Down, Home / End, Page Up / Down | Move through the visible list |
+| Right / Left | Expand, enter or collapse a branch |
+| Enter | Zoom to a folder or reveal a file |
+| Space | Inspect the selected item |
+| Alt+Left / Alt+Right | Back / Forward |
+| Alt+Up or Backspace | Go to the parent folder |
+| Ctrl+C | Copy the selected path |
+| Ctrl+E | Export the current folder |
+| Delete | Review a move to the Recycle Bin |
+| Ctrl+, | Preferences |
+| F1 | Help |
+| Esc | Close a dialog, clear filters, restore panels or cancel a scan |
+
+## Known limitations
+
+- Diskglint resolves an explicitly chosen root once. It skips descendant
+  symbolic links, junctions, other Windows reparse points (including some
+  cloud placeholders), special files and cross-device mount points on Unix.
+  Choose a mounted location directly to scan it.
+- Scans are live observations. Open files can change during enumeration.
+  Filesystem providers can return stale metadata or lack stable identifiers.
+  Diskglint checks again before cleanup. The final system handoff is a
+  separate operation and cannot exclude concurrent changes.
+- The index covers the usual file data and excludes directory bookkeeping
+  and separately enumerated alternate streams. It does not identify
+  duplicate content or estimate reclaimable bytes.
+- Detailed error samples are capped at 512. Unavailable drives can take
+  time to respond. Each index needs fewer than 4 GiB of encoded names and
+  supports up to 4,294,967,295 entries, subject to available memory.
+  Refreshes can temporarily hold both snapshots.
+- Names preserve native bytes internally. Display text and CSV may use
+  replacement characters for unrepresentable names. Some controls are
+  sanitized on screen. Dates use the time offset captured at
+  startup, so daylight-saving boundaries can affect the displayed day.
+- A compatible graphics driver is needed. Windows 11 x64 is the tested
+  desktop. Screen reader and macOS acceptance testing remain open.
+- Preferences are stored in
+  `%LOCALAPPDATA%\AustinGarrod\Diskglint\config\preferences.json` on
+  Windows and under `~/Library/Application Support/ca.AustinGarrod.Diskglint/`
+  on macOS. Close the app and rename that file to reset preferences.
+  Uninstalling keeps it. Scan results are held in memory unless exported.

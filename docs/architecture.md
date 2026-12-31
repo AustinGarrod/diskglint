@@ -1,0 +1,135 @@
+# Architecture
+
+Diskglint has two crates. [diskglint-engine](../crates/engine/src/lib.rs)
+knows how to measure and index a directory. [diskglint](../src/main.rs)
+owns the native window, interactions, preferences and operating system
+actions. The scanner, analysis tests and benchmark examples compile without
+the desktop stack.
+
+```mermaid
+flowchart LR
+  A[Drive or folder] --> B[Scan worker]
+  B --> C[Directory workers]
+  C --> D[Flat tree]
+  D --> E[Hard-link accounting]
+  E --> F[Snapshot]
+  F --> G[Scope and size index]
+  G --> H[Filtered and sorted lists]
+  H --> I[Desktop]
+  I -->|query or zoom| G
+  I -->|review and confirm| J[Identity checks]
+  J --> K[Native recycle operation]
+  K -->|refresh parent| B
+  F --> L[CSV writer]
+```
+
+## Why Rust, egui and wgpu
+
+Ownership makes it practical to share an immutable scan across the view,
+report and shell workers. The hottest path is directory enumeration and
+space accounting. It has no GUI types or per-file UI objects.
+
+The desktop uses eframe to host egui over wgpu. A custom treemap and
+virtualized lists fit this rendering model. Keeping the same drawing and
+interaction code on both platforms also lets the test harness exercise the
+actual interface. The trade-off is that painted controls need explicit
+roles, focus indicators, keyboard equivalents and testing on each desktop.
+The project uses native pickers and platform shell APIs at the boundaries.
+See the [design research](design.md) for product influences.
+
+## Scan contract
+
+1. Resolve the selected root, inspect its identity and compile name and
+   root-relative globs. An invalid rule or unreadable root aborts the scan.
+2. A local Rayon pool visits directories. Auto uses available parallelism
+   clamped to 2–8 workers. Explicit preferences include a single worker.
+   Each job checks directory identity and gathers sibling records outside
+   the publication lock. It appends those siblings together, then schedules
+   children with a shared parent path.
+3. [Windows](../crates/engine/src/platform/windows.rs) opens directories
+   with reparse-point handling and requests batches of
+   [FILE_ID_EXTD_DIR_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_extd_dir_info)
+   in an aligned 64 KiB worker buffer. The parser bounds-checks lengths
+   and offsets before reading UTF-16. A filesystem that rejects this
+   information class on the first request can fall back to directory
+   enumeration and individual metadata handles. Actual directory timestamps
+   are read from open handles because the parent index can be stale.
+4. [Unix and macOS](../crates/engine/src/platform/unix.rs) use directory
+   entries, device and inode metadata, and reported block counts in
+   512-byte units. Different devices and non-regular entries are skipped.
+   Windows obtains drive labels and capacities through Win32. The Mac
+   volume adapter uses sysinfo.
+5. Record omissions by parent and sample up to 512 read errors. The
+   [accounting pass](../crates/engine/src/scan.rs) maps each nonzero
+   file identity to its lexically earliest path. The temporary table holds
+   32-bit IDs and compares keys in the tree. Extra names retain their
+   logical bytes and contribute zero allocation. Without an identity,
+   allocation cannot be deduplicated.
+6. Visit children before parents to accumulate both sizes, file and
+   directory counts, incomplete flags and allocation estimates. Byte
+   arithmetic saturates at the 64-bit limit. Directory metadata itself
+   contributes zero bytes.
+
+### Invariants and replacement
+
+[Tree](../crates/engine/src/model.rs) holds nodes in one vector and native
+names in another. ID zero is the root. A parent precedes every descendant.
+Every sibling group occupies one contiguous range. The name arena stores
+complete `OsStr::as_encoded_bytes` slices. Reconstruction is confined to
+the original boundaries in the same process. IDs and arena offsets have
+checked 32-bit limits. Paths for shell actions come from this tree.
+
+A folder refresh verifies the intended location, reads that subtree and
+splices it into a new parent-first arena. Unaffected directories are copied
+from memory. The engine remaps diagnostics and reruns global accounting
+because an allocation owner can move across subtree boundaries. A changed
+exclusion set forces a full scan. Item IDs are local to a snapshot. Selection,
+scope and expanded folders are recovered by path on the worker. The UI
+retains only a small summary of the previous root for comparisons.
+
+## Responsive views
+
+[Workers](../src/work.rs) run scans, file pickers, exports, shell actions,
+volume discovery and preference I/O off the UI thread. A channel delivers
+events and requests a repaint. Progress uses relaxed atomic counters and
+a best-effort path sample. Cancelling detaches the active progress handle.
+The worker observes cancellation between entries and phases. If an OS call
+returns later, the UI rejects that result by handle identity.
+
+A separate view worker coalesces queued changes. A monotonically increasing
+revision rejects obsolete lists. [Index](../crates/engine/src/analysis.rs)
+prepares child order, descendant IDs and case-folded extensions for a
+folder and a size basis. A query produces row IDs, depths and match masks.
+Large lists get a reverse position table. Ordinary tree expansion reuses
+the size-sorted index. Sorting the type table has a separate permutation,
+so the treemap stays in place.
+
+The [table](../src/app/table.rs) draws the visible row ranges. The
+[treemap](../src/app/map.rs) uses squarified strips, grouping tiny tail
+items and limiting detail to available space. Folder headers cost a few
+pixels, so displayed area is approximate. Its geometry is cached by
+index identity and bounds. A separate type map groups by extension.
+The list is the keyboard route to items that have no individual tile.
+
+## Shell and report boundaries
+
+The desktop asks for confirmation before any move. The engine rechecks
+every path component from the root. Folder verification also scans without
+exclusions and checks descendant names, identities, kinds, timestamps and
+file sizes. These checks reduce stale-selection mistakes. They cannot make
+a path-based shell call atomic with verification.
+
+[Native adapters](../src/native.rs) reject ambiguous targets. Windows
+requests [ITransferSource::RecycleItem](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-itransfersource-recycleitem)
+in a COM apartment. macOS requests
+[NSFileManager trashItem](https://developer.apple.com/documentation/foundation/filemanager/trashitem(at:resultingitemurl:)).
+A failure is surfaced without trying permanent deletion. The app refreshes
+the parent after a successful move. Explorer receives a shell item.
+Finder receives a separate path argument to `open -R`.
+
+[CSV export](../crates/engine/src/report.rs) streams relative paths, escapes
+leading spreadsheet formula markers and writes exact bytes. The desktop
+uses an adjacent temporary file and persists it after flushing. The CLI
+uses a no-clobber persist. A saved report can contain sensitive names.
+Preferences are local JSON written through a temporary file. The application
+does not persist scan trees, search history or recent locations.
