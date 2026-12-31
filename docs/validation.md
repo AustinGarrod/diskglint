@@ -286,6 +286,11 @@ the work that still needs hardware.
   separately on each architecture. The 56 routine tests passed offline
   from a local source archive on arm64. Formatting passed. Rustdoc and
   Clippy passed with warnings denied.
+- The [desktop follow-up at `29def1e`](https://github.com/AustinGarrod/diskglint/commit/29def1e76edd56e55d087769d59c2ef59b61b81e)
+  passed the same debug, release, lint, documentation and package checks.
+  All four optional tests passed again on each architecture, using a
+  mounted APFS image for the volume exercise. The native offline source
+  archive passed all 56 routine tests.
 - Both Apple targets and `x86_64-pc-windows-msvc` passed locked checks
   and Clippy for all targets. The Windows resource step used Zig 0.17.1
   `rc` locally. This Mac did not link or run the Windows executable. See the
@@ -302,12 +307,12 @@ the work that still needs hardware.
   strict ad-hoc signature verification. Both universal slices and the
   single-architecture executables passed the export checks.
   The verifier rejected a disposable copy with an incorrect checksum.
-- Each slice of the final extracted universal app started with the
+- Each slice of the extracted universal app started with the
   disposable folder as its argument and a temporary home directory.
   A process sample after six seconds showed the AppKit event loop and
   Metal loaded in both the native and translated processes. Neither
-  wrote a startup error. This check measured startup without inspecting
-  the window.
+  wrote a startup error. The [live window checks](#desktop-and-display)
+  used native arm64.
 - These are local development builds using the workspace version 1.1.0.
   No hosted CI, Developer ID signing, notarization, public Mac upload or
   downloaded-app Gatekeeper test was performed.
@@ -352,17 +357,54 @@ the work that still needs hardware.
   was open blocked removal. A file with the macOS Locked flag stopped a
   separate deletion after one of three entries. The error reported the
   count and the refreshed parent showed the remaining items.
+- In the extracted universal app, ⌘⌫ opened the Trash review. Escape
+  preserved the file. Cancelling **Delete permanently…** also preserved
+  the test file and folder. Adding a child while the folder review was
+  open caused Diskglint to refuse deletion. Both children still matched
+  their backup copies. After ⌘R the next review showed two files and
+  one subfolder. Confirming removed that disposable folder. A separate
+  confirmation removed the test file. Both parent refreshes were correct.
+  The restored file and sibling retained their original hashes and inodes.
 
 ### Desktop and display
 
-The app extracted from an arm64 ZIP launched from Finder. The live window
-followed the dark system appearance at 2× and displayed a single startup
-volume. The native Open panel selected a folder. Checks included ⌘O, ⌘F,
-⌘R, ⌘C, ⌘V, Command+comma for Settings, ⌘⌫ for Trash, Escape, ⌘W and ⌘Q.
-Pasting the copied path identified the selected folder. Named
-file rows and their selected state appeared in the accessibility tree.
-These live checks took place during development, before the last menu
-and scanner changes.
+The arm64 app launched from Finder after extraction. The window followed
+the dark system appearance at 2× and displayed a single startup volume.
+The initial desktop pass included ⌘W and ⌘Q. The following checks ran in
+the extracted universal app on Apple Silicon at `ca3a668`.
+
+- **Finder and selection.** **Show in Finder** highlighted `North Shore.mp4`
+  from the tree and `Second name.mp4` from the treemap. The two paths
+  shared an inode. Space showed the full path and shared allocation. Copying a
+  selected path with ⌘C and pasting with ⌘V into the ⌘F search field
+  reproduced the path. Named rows appeared in the accessibility tree.
+- **Navigation.** Return zoomed into a folder. Option+Left, Option+Right,
+  Option+Up, ⌘[, ⌘] and ⌘↑ moved through history or up to the parent.
+  The title followed the folder. Command+comma opened Settings, F1 opened
+  the shortcut list and Escape dismissed the dialogs.
+- **Open and Save.** ⌘O selected a temporary folder in the native picker.
+  Escape cancelled the ⌘E Save panel. Reopening it and saving to a
+  separate temporary directory created `Diskglint.csv`. All 13 data rows
+  and the header were byte-identical to the same app’s CLI export. This
+  sample included Finder metadata, the cleanup fixtures and a skipped
+  symbolic link. The CLI exited with status 3 as expected.
+- **Retina and resizing.** Window → Move & Resize → Top Left reduced
+  the window from 2480×1684 to 1560×1064 pixels, including the title
+  bar. At the 780×500-point content minimum, the table hid lower-priority
+  columns. Totals and scan time remained visible. The map switched to
+  file types when the individual tiles became too small.
+- **Live scan.** Escape during enumeration at 3,913 of 4,001 known
+  folders returned to the previous six-file view. A second scan showed
+  1,000,000 files, 4,000 folders and 8.5 MB logical in 4.9 s. Searching
+  for `asset-00139-` returned 250 matches. The time is one reading from
+  the app's status bar. The repeated measurements below use a separate
+  command-line harness.
+
+The live rescan of the unchanged sample showed “Logical 0 B” beside an
+8.5 MB total. The follow-up now says “Logical size unchanged” and shows
+a signed difference when the size changes. Interaction tests check both
+size modes, scan counters, elapsed time, cancellation, filter counts and
+empty results through the accessibility tree.
 
 The interaction harness covered folder drops, search, filters, zoom,
 history, Option+arrows, sorting, both map modes, exclusions, keyboard
@@ -396,6 +438,15 @@ command, including ranking and search.
 
 The median first view took **42% less time**. The five updated runs ranged
 from 3.91 to 4.16 s, compared with 7.01 to 7.52 s for the starting build.
+
+For a repeat, we generated a fresh million-file tree and ran the same
+interleaved comparison. The `measure` executables from `29def1e` and
+`ca3a668` were byte-identical. On this second tree the median first view
+fell from 8,809.2 ms on `c244e96` to 5,460.9 ms on `29def1e`, **38% less
+time**. Peak resident memory was 124.6 and 124.5 MiB respectively. Both
+builds reported the same counts, byte totals and 250 matches. Both
+reserved 103,809,024 bytes in the node and name vectors on this tree.
+
 This workload measures warm metadata reads for very small files in evenly
 sized folders. Whole-volume scans, other filesystems and cold caches can
 behave differently.
@@ -425,15 +476,15 @@ The x86_64 release harness under Rosetta cancelled after 10,250 files,
 then reached the first view in 4.13 s across 531 steps. Its slowest step
 took 7.64 ms before GPU submission. The same selection and search checks
 passed. Both harness timings are individual runs on the M1 Pro.
+On the second tree the updated harness at `29def1e` reached the first
+view in 5.80 s on arm64 and 5.86 s under Rosetta. The slowest steps took
+5.64 ms and 17.12 ms respectively. Cancellation, selection and search
+passed on both architectures.
 
 ### Coverage still needed
 
-The screen locked during **Show in Finder**, before Finder’s selection
-could be confirmed. A hands-on follow-up should cover that selection,
-the ⌘E Save panel, a drag from Finder, the Dock icon, live minimum-size
-resizing and a final desktop pass on the extracted universal ZIP. The
-drop, cleanup, layout and export tests cover application behavior
-independently of these OS interactions.
+The remaining desktop checks are dragging a folder from Finder, viewing
+the Dock icon and checking keyboard editing inside native panels.
 
 Native Intel hardware, macOS 13, physical removable drives, macOS privacy
 prompts, VoiceOver and network volumes remain unverified. Rosetta ran

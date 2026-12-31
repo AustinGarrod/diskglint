@@ -51,10 +51,11 @@ indexing service or sign-in.
 
 **macOS 13+ · local development** — [Build and verify a local app](docs/releasing.md#macos-development-builds)
 on a Mac. Open a folder with **⌘O**, search with **⌘F** and use
-**Show in Finder** to locate a selection. See the [Mac interface](docs/images/macos.png)
-and [M1 Pro verification record](docs/validation.md#native-macos).
-The x86_64 suite and the universal app’s Intel command-line code ran under
-Rosetta. Native Intel and physical removable-drive checks remain open.
+**Show in Finder** to locate a selection. See the [Mac interface](docs/images/macos.png).
+The [M1 Pro checks](docs/validation.md#native-macos) include Finder selection,
+Trash and Put Back, permanent deletion on test copies, CSV export and
+a million-file scan. The x86_64 suite ran under Rosetta. Native Intel
+and physical removable-drive checks remain open.
 The 1.1.0 downloads above are for Windows only.
 
 ## Explore space from different angles

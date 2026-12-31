@@ -109,6 +109,22 @@ symbolic link. Check the omission and total. Compare the results with the
 
 ## Exercise the desktop
 
+Prepare separate test copies for **Delete permanently…**. Run this once
+in the fresh workspace from the previous section, before opening the sample.
+
+```sh
+backup="$work/BackupForTest"
+mkdir "$backup" "$work/Reports"
+mkdir -p "$backup/Discard folder/Nested"
+printf 'disposable file\n' > "$backup/Discard file.txt"
+printf 'original test child\n' > "$backup/Discard folder/Nested/Old.txt"
+printf 'new child for review\n' > "$backup/Addition.txt"
+cp "$backup/Discard file.txt" "$sample/"
+cp -R "$backup/Discard folder" "$sample/"
+cmp "$backup/Discard file.txt" "$sample/Discard file.txt"
+diff -r "$backup/Discard folder" "$sample/Discard folder"
+```
+
 - Launch the extracted app from Finder. Confirm the Dock icon, drive names,
   free space, the folder picker and drag and drop. Scan only disposable data.
   Check light, dark and system appearance, Retina scaling, minimum window size,
@@ -121,16 +137,23 @@ symbolic link. Check the omission and total. Compare the results with the
   Verify search, filters, zoom, navigation, rescan, cancel, exclusions and CSV
   export. Check Command+O, Command+F, Command+R, Command+C, Command+E,
   Command+comma, Option+arrows and Escape.
+- Return to the sample root and rescan after Finder has created any metadata.
+  Cancel the Save panel once. Export to the empty `$work/Reports` folder,
+  then run `"$exe" --export "$sample" "$work/Reports/command.csv"`.
+  Expect exit 3 for the skipped link. Compare both reports, including
+  the root row and the shared allocation flag for the two movie names.
 - Cancel a Trash confirmation first. Then move **only the new restore.txt**
   to Trash, restore it in Finder and run
   `shasum -a 256 -c "$work/before.sha256"`. Never empty Trash. Verify that
   a failed move leaves the source intact on a suitable test volume.
-- Test **Delete permanently…** only on additional disposable items created
-  for that test in the sample. Cancel first and check that the item remains.
-  Add a new file to a test folder while its confirmation is open and verify
-  deletion is refused. Rescan, review the disposable folder, then confirm.
-  Check the refreshed parent and recheck the untouched sibling. Command+Backspace
-  must still open the Trash confirmation.
+- Test **Delete permanently…** only on the copies named `Discard folder`
+  and `Discard file.txt` under the sample. Cancel first and check that each
+  item remains. Reopen the folder review. While it shows one file, run
+  `cp "$backup/Addition.txt" "$sample/Discard folder/"`. Confirm and verify
+  Diskglint refuses deletion and both files are intact. Rescan, review
+  the two files and one subfolder, then confirm. Test the single file
+  separately. Check each parent refresh and recheck the untouched sibling.
+  Command+Backspace must still open the Trash confirmation.
 - Test permission denials, external volumes and mount boundaries where
   available. The [disposable volume test](development.md#opt-in-exercises)
   also works on writable disk images. Mount one inside a fresh test
