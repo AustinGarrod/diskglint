@@ -6,7 +6,7 @@ fn main() -> io::Result<()> {
     let path = PathBuf::from(
         env::args_os()
             .nth(1)
-            .expect("usage: measure PATH [THREADS]"),
+            .expect("usage: measure PATH [THREADS] [--views]"),
     );
     let threads = env::args().nth(2).map(|s| s.parse().expect("thread count"));
     let now = Instant::now();

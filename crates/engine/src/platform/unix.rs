@@ -2,7 +2,10 @@ use super::*;
 use std::{fs, os::unix::fs::MetadataExt, path::Path};
 
 pub fn volumes() -> Vec<Volume> {
-    let mut volumes: Vec<_> = sysinfo::Disks::new_with_refreshed_list()
+    let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else {
+        return Vec::new();
+    };
+    let mut volumes: Vec<_> = disks
         .iter()
         .filter(|disk| disk.total_space() > 0)
         .map(|d| Volume {
