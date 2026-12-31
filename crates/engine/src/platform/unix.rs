@@ -79,3 +79,63 @@ pub(crate) fn read_dir(
     }
     Ok(here.stamp)
 }
+
+pub fn check_removal_path(path: &Path) -> io::Result<()> {
+    if !path.is_absolute() || path.parent().is_none() || path.starts_with("/System") {
+        return Err(io::Error::other("Diskglint protects the system volume."));
+    }
+    Ok(())
+}
+
+pub(crate) fn open_parent(path: &Path, node: crate::Node, device: u64) -> io::Result<fs::File> {
+    use rustix::fs::{Mode, OFlags, open};
+    let file = fs::File::from(open(
+        path,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?);
+    let meta = file.metadata()?;
+    if meta.dev() != device
+        || node.key == [0; 16]
+        || u128::from(meta.ino()).to_le_bytes() != node.key
+    {
+        return Err(crate::removal::changed());
+    }
+    Ok(file)
+}
+
+pub(crate) fn remove_one(
+    parent: &fs::File,
+    path: &Path,
+    node: crate::Node,
+    device: u64,
+) -> io::Result<()> {
+    use rustix::fs::{AtFlags, FileType, statat, unlinkat};
+    let name = path.file_name().ok_or_else(crate::removal::changed)?;
+    // Both operations are relative to the same pinned parent. Neither
+    // follows a link at the last component or walks a replacement subtree.
+    let meta = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    let kind = FileType::from_raw_mode(meta.st_mode);
+    let stamp = meta
+        .st_mtime
+        .saturating_mul(10_000_000)
+        .saturating_add(meta.st_mtime_nsec / 100);
+    if node.key == [0; 16]
+        || meta.st_dev as u64 != device
+        || u128::from(meta.st_ino).to_le_bytes() != node.key
+        || (node.is_dir() && kind != FileType::Directory)
+        || (!node.is_dir()
+            && (kind != FileType::RegularFile
+                || meta.st_size as u64 != node.logical
+                || stamp != node.stamp))
+    {
+        return Err(crate::removal::changed());
+    }
+    let flags = if node.is_dir() {
+        AtFlags::REMOVEDIR
+    } else {
+        AtFlags::empty()
+    };
+    unlinkat(parent, name, flags)?;
+    Ok(())
+}

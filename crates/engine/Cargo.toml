@@ -20,6 +20,7 @@ csv = "1.4"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_WindowsProgramming"] }
 
 [target.'cfg(not(windows))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
 
 [dev-dependencies]

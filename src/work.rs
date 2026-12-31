@@ -21,11 +21,42 @@ pub struct Data {
     pub list: Listing,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Removal {
+    Recycle,
+    Permanent,
+}
+
+impl Removal {
+    pub fn action(self) -> &'static str {
+        match self {
+            Self::Recycle => native::TRASH,
+            Self::Permanent => "Delete permanently",
+        }
+    }
+}
+
+pub enum RemovalResult {
+    Complete(Removal),
+    Partial(String),
+}
+
+impl RemovalResult {
+    pub fn message(&self) -> &str {
+        match self {
+            Self::Complete(Removal::Recycle) if cfg!(windows) => "Moved to Recycle Bin",
+            Self::Complete(Removal::Recycle) => "Moved to Trash",
+            Self::Complete(Removal::Permanent) => "Permanently deleted",
+            Self::Partial(message) => message,
+        }
+    }
+}
+
 pub struct Ready {
     pub data: Arc<Data>,
     pub selected: Id,
     pub elapsed: Duration,
-    pub recycled: bool,
+    pub removal: Option<RemovalResult>,
 }
 
 pub enum Event {
@@ -47,9 +78,10 @@ pub enum Target {
         selected: Id,
         query: Query,
     },
-    Recycle {
+    Remove {
         data: Arc<Data>,
         id: Id,
+        mode: Removal,
     },
 }
 
@@ -211,17 +243,20 @@ impl Workers {
 
     pub fn scan(&self, target: Target, prefs: Preferences, progress: Arc<Progress>) {
         self.background(move || {
-            let mut recycled = false;
+            let mut removal = None;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                build(target, &prefs, &progress, &mut recycled)
+                build(target, &prefs, &progress, &mut removal)
             }));
             let result = match result {
                 Ok(Ok(ready)) if !progress.cancelled() => Ok(Some(ready)),
                 Ok(Ok(_)) => Ok(None),
-                Ok(Err(e)) if e.kind() == io::ErrorKind::Interrupted && !recycled => Ok(None),
-                Ok(Err(e)) if recycled => Err(format!(
-                    "Item moved, but refreshing failed. Rescan before taking further action. {e}"
+                Ok(Err(e)) if removal.is_some() => Err(format!(
+                    "{}. Refresh failed. Rescan before taking further action. {e}",
+                    removal.unwrap().message()
                 )),
+                Ok(Err(e)) if e.kind() == io::ErrorKind::Interrupted && progress.cancelled() => {
+                    Ok(None)
+                }
                 Ok(Err(e)) => Err(e.to_string()),
                 Err(_) => {
                     Err("Processing stopped unexpectedly. Try scanning a smaller folder.".into())
@@ -236,9 +271,9 @@ fn build(
     target: Target,
     prefs: &Preferences,
     progress: &Progress,
-    recycled: &mut bool,
+    removal: &mut Option<RemovalResult>,
 ) -> io::Result<Ready> {
-    let start = Instant::now();
+    let mut start = Instant::now();
     let mut options = prefs.options();
     let (tree, old) = match target {
         Target::Open(path) => (engine::scan(&path, &options, progress)?, None),
@@ -251,12 +286,31 @@ fn build(
             let tree = engine::rescan(&data.index.tree, folder, &options, progress)?;
             (tree, Some((data, selected, query)))
         }
-        Target::Recycle { data, id } => {
+        Target::Remove { data, id, mode } => {
             let previous = &data.index.tree;
             let parent = previous[id].parent();
-            let path = engine::verify_trash(previous, id, progress)?;
-            native::recycle(&path)?;
-            *recycled = true;
+            *removal = Some(match mode {
+                Removal::Recycle => {
+                    let path = engine::verify_removal(previous, id, progress)?;
+                    native::recycle(&path)?;
+                    RemovalResult::Complete(mode)
+                }
+                Removal::Permanent => match engine::delete_permanently(previous, id, progress) {
+                    Ok(()) => RemovalResult::Complete(mode),
+                    Err(error) => {
+                        let stage = progress.stage();
+                        if stage.phase != engine::Phase::Deleting || stage.completed == 0 {
+                            return Err(error);
+                        }
+                        RemovalResult::Partial(format!(
+                            "Deletion stopped after {} of {} items. Those items were permanently deleted. {error}",
+                            crate::preferences::number(stage.completed),
+                            crate::preferences::number(stage.total)
+                        ))
+                    }
+                },
+            });
+            start = Instant::now();
             options.patterns = previous.patterns().to_vec();
             let tree = engine::rescan(previous, parent, &options, progress)?;
             let query = data.list.query.clone();
@@ -294,6 +348,6 @@ fn build(
         data: Arc::new(Data { index, list }),
         selected,
         elapsed: start.elapsed(),
-        recycled: *recycled,
+        removal: removal.take(),
     })
 }

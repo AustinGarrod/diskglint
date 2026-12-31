@@ -42,7 +42,18 @@ impl Activity {
     fn status(&self, now: Duration, folder: Option<&ActiveFolder>) -> (String, bool) {
         let quiet = now.saturating_sub(self.changed);
         if quiet >= Duration::from_secs(2) {
-            return (format!("No new progress for {}", elapsed_time(quiet)), true);
+            let elapsed = elapsed_time(quiet);
+            let text = match folder {
+                Some(active) if active.readers == 1 => {
+                    format!("1 folder read pending   ·   No change for {elapsed}")
+                }
+                Some(active) => format!(
+                    "{} folder reads pending   ·   No change for {elapsed}",
+                    active.readers
+                ),
+                None => format!("No new progress for {elapsed}"),
+            };
+            return (text, true);
         }
         let mut parts = Vec::new();
         if let Some(folder) = folder {
@@ -71,6 +82,7 @@ fn phase_label(phase: Phase) -> &'static str {
         Phase::HardLinks => "Checking hard links",
         Phase::Accounting => "Adding up sizes",
         Phase::Verifying => "Verifying contents",
+        Phase::Deleting => "Deleting permanently",
         Phase::Sorting => "Sorting folders",
         Phase::Indexing => "Building the map",
         Phase::Listing => "Preparing the list",
@@ -287,7 +299,7 @@ impl App {
             );
         }
         hline(ui, x, x + width, y + 173., p.line);
-        let status_w = if job.recycle { width } else { width - 114. };
+        let status_w = if job.removing { width } else { width - 114. };
         let status = slot(x, y + 185., status_w, 42.);
         if let Some(location) = &view.path {
             label(
@@ -320,7 +332,7 @@ impl App {
         if !path.is_empty() {
             info.on_hover_text(path);
         }
-        if !job.recycle
+        if !job.removing
             && !job.progress.cancelled()
             && (button(
                 ui,
@@ -368,6 +380,15 @@ mod tests {
             ("No new progress for 1m 03s".into(), true)
         );
         assert_eq!(activity.last.fraction(), 0.25);
+        let pending = ActiveFolder {
+            path: "test".into(),
+            elapsed: seconds(64),
+            readers: 12,
+        };
+        assert_eq!(
+            activity.status(seconds(64), Some(&pending)).0,
+            "12 folder reads pending   ·   No change for 1m 03s"
+        );
         // More entries in a single large folder still count as activity.
         activity.observe(seconds(65), stage, 3_128);
         assert!(!activity.status(seconds(65), None).1);
@@ -421,14 +442,14 @@ mod tests {
                     app.prefs.reduced_motion = true;
                     app.running = Some(Running {
                         progress: Default::default(), activity: Default::default(), started: Instant::now(),
-                        title: r"Scanning C:\".into(), recycle: false, refreshed: None,
+                        title: r"Scanning C:\".into(), removing: false, refreshed: None,
                     });
                     let view = ScanView {
                         stage: Stage { phase:Phase::Reading, completed:182_517, total:342_960 },
                         elapsed: Duration::from_secs(if quiet { 3_905 } else { 92 }),
                         files: 1_289_216, folders: 182_517, bytes: 121_384_021_219,
                         path: Some(r"C:\Media\Studio\Archive\Recordings from the spring session\Instrumentals\Strings\Cello\Take 04".into()),
-                        status: if quiet {"No new progress for 8.9 s"} else {"12 folders active   ·   228,530 items/s"}.into(),
+                        status: if quiet {"12 folder reads pending   ·   No change for 8.9 s"} else {"12 folders active   ·   228,530 items/s"}.into(),
                         quiet,
                     };
                     Preview(app,view)

@@ -784,6 +784,7 @@ dependencies = [
  "globset",
  "hashbrown 0.17.2",
  "rayon",
+ "rustix 1.1.7",
  "serde",
  "sysinfo",
  "tempfile",

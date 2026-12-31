@@ -74,6 +74,14 @@ fn render_desktop() {
             key(&mut harness, Key::Space);
             snap(&mut harness, "details");
             key(&mut harness, Key::Escape);
+            if name == "compact" {
+                harness.state_mut().elapsed = Duration::from_secs(3662);
+                harness.run_steps(3);
+                snap(&mut harness, "elapsed");
+                review_permanent(&mut harness, "Films, folder");
+                snap(&mut harness, "permanent");
+                click(&mut harness, "Cancel");
+            }
             click(&mut harness, "Largest files");
             snap(&mut harness, "ranked");
             if name == "light" {
@@ -283,7 +291,10 @@ fn context_menus_refresh_only_the_target_and_cancel_is_non_destructive() {
         .click_secondary();
     h.run_steps(5);
     click(&mut h, native::TRASH);
-    assert!(matches!(h.state().dialog, Some(Dialog::Confirm(_))));
+    assert!(matches!(
+        h.state().dialog,
+        Some(Dialog::Confirm(_, Removal::Recycle))
+    ));
     click(&mut h, "Cancel");
     assert!(h.state().dialog.is_none());
     assert!(dir.path().join("budget.csv").is_file());
@@ -405,7 +416,7 @@ fn invalid_exclusions_stay_visible_and_edits_apply_on_rescan() {
     h.run_steps(3);
     h.get_by_label_contains("Scan time 1h 01m 02s");
     h.get_by_label("Scan details, 1 skipped");
-    h.state_mut().confirm(folder);
+    h.state_mut().confirm(folder, Removal::Recycle);
     assert!(h.state().dialog.is_none());
     assert!(h.state().message.as_ref().unwrap().0.contains("skipped"));
 }
@@ -435,7 +446,7 @@ fn cancel_and_resume_while_the_scan_is_active() {
         activity: Default::default(),
         started: Instant::now(),
         title: "Scanning test".into(),
-        recycle: false,
+        removing: false,
         refreshed: None,
     });
     h.run_steps(4);
@@ -616,4 +627,92 @@ fn drive_selection_empty_folder_and_keyboard_minimum_filter() {
     click(&mut h, "Scan a drive");
     click(&mut h, "Return to drives");
     assert!(h.state().data.is_none());
+}
+
+fn review_permanent(h: &mut Harness<'_, App>, item: &str) {
+    h.get_by_label_contains(item).click_secondary();
+    h.run_steps(5);
+    click(h, "Delete permanently…");
+    assert!(matches!(
+        h.state().dialog,
+        Some(Dialog::Confirm(_, Removal::Permanent))
+    ));
+    h.get_by_label_contains("can’t be undone");
+}
+
+#[test]
+fn permanent_deletion_requires_its_own_confirmation_and_refreshes_the_parent() {
+    let (dir, mut h) = fixture();
+    h.set_size(vec2(780., 500.));
+    h.run_steps(4);
+    h.get_by_label_contains("budget.csv, file").click();
+    h.run_steps(3);
+    key(&mut h, Key::Delete);
+    assert!(matches!(
+        h.state().dialog,
+        Some(Dialog::Confirm(_, Removal::Recycle))
+    ));
+    key(&mut h, Key::Escape);
+    #[cfg(windows)]
+    {
+        h.key_press_modifiers(Modifiers::SHIFT, Key::Delete);
+        h.run_steps(3);
+        assert!(matches!(
+            h.state().dialog,
+            Some(Dialog::Confirm(_, Removal::Permanent))
+        ));
+        key(&mut h, Key::Escape);
+        assert!(dir.path().join("budget.csv").is_file());
+    }
+    review_permanent(&mut h, "budget.csv, file");
+    click(&mut h, "Cancel");
+    assert!(dir.path().join("budget.csv").is_file());
+    review_permanent(&mut h, "budget.csv, file");
+    click(&mut h, "Delete permanently");
+    assert!(h.state().dialog.is_none());
+    assert!(!dir.path().join("budget.csv").try_exists().unwrap());
+    assert_eq!(h.state().data.as_ref().unwrap().index.tree[ROOT].files(), 3);
+    review_permanent(&mut h, "Films, folder");
+    click(&mut h, "Delete permanently");
+    assert!(h.state().dialog.is_none());
+    assert!(!dir.path().join("Films").try_exists().unwrap());
+    assert!(dir.path().join("Photos/lake.jpg").is_file());
+    assert_eq!(h.state().data.as_ref().unwrap().index.tree[ROOT].files(), 1);
+    assert_eq!(h.state().message.as_ref().unwrap().0, "Permanently deleted");
+}
+
+#[test]
+fn changed_contents_are_rejected_after_confirmation() {
+    let (dir, mut h) = fixture();
+    review_permanent(&mut h, "Films, folder");
+    fs::write(dir.path().join("Films/new.mp4"), b"new").unwrap();
+    click(&mut h, "Delete permanently");
+    assert!(matches!(h.state().dialog, Some(Dialog::Error(_))));
+    assert!(dir.path().join("Films/shore.mp4").is_file());
+    assert!(dir.path().join("Films/new.mp4").is_file());
+    click(&mut h, "Done");
+    h.state_mut().confirm(ROOT, Removal::Permanent);
+    assert!(h.state().dialog.is_none());
+}
+
+#[cfg(windows)]
+#[test]
+fn partial_deletion_refreshes_and_reports_the_stop() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (_dir, mut h) = fixture();
+    review_permanent(&mut h, "Films, folder");
+    let tree = &h.state().data.as_ref().unwrap().index.tree;
+    let id = tree.find(&tree.root().join("Films")).unwrap();
+    let last = tree[id].children().next_back().unwrap();
+    let _busy = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(tree.path(last))
+        .unwrap();
+    click(&mut h, "Delete permanently");
+    let Some(Dialog::Error(message)) = &h.state().dialog else {
+        panic!("expected a partial deletion report")
+    };
+    assert!(message.contains("1 of 3 items"), "{message}");
+    assert_eq!(h.state().data.as_ref().unwrap().index.tree[ROOT].files(), 3);
 }

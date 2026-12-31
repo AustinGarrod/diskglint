@@ -1,6 +1,8 @@
 //! Enumerate by directory handle so NTFS can supply both sizes and the
 //! 128-bit file ID in a single request for a batch of entries.
 use super::*;
+mod paths;
+pub use paths::shell_path;
 use std::{
     cell::RefCell,
     ffi::OsStr,
@@ -279,4 +281,63 @@ fn read_batch(buf: &[u64], visit: &mut Visitor<'_>) -> io::Result<bool> {
         }
         offset += next;
     }
+}
+
+pub fn check_removal_path(path: &Path) -> io::Result<()> {
+    shell_path(path, true).map(drop)
+}
+
+fn checked_handle(path: &Path, node: crate::Node, device: u64, removing: bool) -> io::Result<File> {
+    // Pin the opened name against renames. Writers must finish before we
+    // compare the file's length and modification time with the scan.
+    let handle = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES | if removing { DELETE } else { 0 })
+        .share_mode(if removing {
+            FILE_SHARE_READ
+        } else {
+            FILE_SHARE_READ | FILE_SHARE_WRITE
+        })
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let meta = handle.metadata()?;
+    let expected = if node.is_dir() { Kind::Dir } else { Kind::File };
+    if node.key == [0; 16]
+        || identity(&handle)? != (node.key, device)
+        || kind(meta.file_attributes()) != expected
+        || (!node.is_dir()
+            && (meta.len() != node.logical
+                || (meta.last_write_time() as i64).saturating_sub(EPOCH) != node.stamp))
+    {
+        return Err(crate::removal::changed());
+    }
+    Ok(handle)
+}
+
+pub(crate) fn open_parent(path: &Path, node: crate::Node, device: u64) -> io::Result<File> {
+    checked_handle(path, node, device, false)
+}
+
+pub(crate) fn remove_one(
+    _parent: &File,
+    path: &Path,
+    node: crate::Node,
+    device: u64,
+) -> io::Result<()> {
+    let handle = checked_handle(path, node, device, true)?;
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+    // SAFETY: use the same live handle whose identity was just checked.
+    // The disposition and size match FileDispositionInfo. Closing the
+    // handle releases it. No recursive call or read-only override is used.
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            handle.as_raw_handle(),
+            FileDispositionInfo,
+            ptr::from_ref(&disposition).cast(),
+            size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }

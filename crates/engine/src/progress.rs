@@ -16,6 +16,7 @@ pub(crate) const MAX_WORKERS: usize = 32;
 pub enum Phase {
     Reading,
     Verifying,
+    Deleting,
     Merging,
     HardLinks,
     Accounting,

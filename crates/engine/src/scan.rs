@@ -408,8 +408,9 @@ fn account(tree: &mut Tree, progress: &Progress) -> io::Result<()> {
 
 /// Refuse a destructive handoff if a previously scanned subtree now includes
 /// any new, replaced, changed, undisclosed or inaccessible entries.
-pub fn verify_trash(tree: &Tree, id: Id, progress: &Progress) -> io::Result<PathBuf> {
+pub fn verify_removal(tree: &Tree, id: Id, progress: &Progress) -> io::Result<PathBuf> {
     let path = tree.verify(id, true)?;
+    platform::check_removal_path(&path)?;
     progress.check()?;
     if !tree[id].is_dir() {
         return Ok(path);

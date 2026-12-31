@@ -483,7 +483,7 @@ impl App {
 
     pub(super) fn context(&mut self, r: &Response, id: Item, data: &Data) {
         r.context_menu(|ui| {
-            menu(ui, 228.);
+            menu(ui, 244.);
             let node = data.index.tree[id];
             let folder = if node.is_dir() { id } else { node.parent() };
             if folder != data.index.scope
@@ -534,7 +534,11 @@ impl App {
                     "Del"
                 };
                 if action(ui, icon::TRASH, native::TRASH, shortcut, true) {
-                    self.confirm(id);
+                    self.confirm(id, Removal::Recycle);
+                }
+                let shortcut = if cfg!(windows) { "Shift+Del" } else { "" };
+                if action(ui, icon::X_CIRCLE, "Delete permanently…", shortcut, true) {
+                    self.confirm(id, Removal::Permanent);
                 }
             }
         });
@@ -608,11 +612,18 @@ impl App {
             self.up();
             return;
         }
-        if pressed(Modifiers::NONE, Key::Delete)
+        let removal = if cfg!(windows) && pressed(Modifiers::SHIFT, Key::Delete) {
+            Some(Removal::Permanent)
+        } else if pressed(Modifiers::NONE, Key::Delete)
             || (cfg!(target_os = "macos") && pressed(Modifiers::COMMAND, Key::Backspace))
         {
+            Some(Removal::Recycle)
+        } else {
+            None
+        };
+        if let Some(mode) = removal {
             if self.requested.is_none() && data.list.position(self.selected).is_some() {
-                self.confirm(self.selected);
+                self.confirm(self.selected, mode);
             } else {
                 self.toast("Select a file or folder first");
             }

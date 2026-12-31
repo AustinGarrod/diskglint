@@ -11,7 +11,7 @@ use crate::{
     native,
     preferences::{Preferences, elapsed_time, number, percent, scan_time},
     theme::{self, Kind, *},
-    work::{Data, Event, Target, Workers},
+    work::{Data, Event, Removal, RemovalResult, Target, Workers},
 };
 use diskglint_engine::{Column, Id as Item, Metric, Progress, Query, ROOT, UserPath, View, Volume};
 use eframe::egui::{self, *};
@@ -26,7 +26,7 @@ struct Running {
     activity: scanning::Activity,
     started: Instant,
     title: String,
-    recycle: bool,
+    removing: bool,
     refreshed: Option<Item>,
 }
 
@@ -39,7 +39,7 @@ struct Change {
 enum Dialog {
     Preferences(Preferences, Option<String>),
     Issues,
-    Confirm(Item),
+    Confirm(Item, Removal),
     Details(Item),
     Help,
     Error(String),
@@ -207,12 +207,13 @@ impl App {
                         self.map = map::Treemap::default();
                         self.back.clear();
                         self.forward.clear();
-                        if done.recycled {
-                            self.toast(if cfg!(windows) {
-                                "Moved to Recycle Bin"
-                            } else {
-                                "Moved to Trash"
-                            });
+                        if let Some(result) = done.removal {
+                            match result {
+                                RemovalResult::Partial(message) => {
+                                    self.dialog = Some(Dialog::Error(message))
+                                }
+                                RemovalResult::Complete(_) => self.toast(result.message()),
+                            }
                         } else if let Some(change) = self.change.as_ref() {
                             if change.rules_changed {
                                 self.toast("Rescanned with new exclusions");
@@ -269,20 +270,27 @@ impl App {
             Target::Refresh { data, folder, .. } => {
                 format!("Rescanning {}", data.index.tree.name(*folder))
             }
-            Target::Recycle { .. } => "Checking and moving item".to_owned(),
+            Target::Remove {
+                mode: Removal::Recycle,
+                ..
+            } => "Checking and moving item".to_owned(),
+            Target::Remove {
+                mode: Removal::Permanent,
+                ..
+            } => "Permanent deletion".to_owned(),
         };
         let progress = Arc::new(Progress::default());
         let refreshed = match &target {
             Target::Open(_) => None,
             Target::Refresh { folder, .. } => Some(*folder),
-            Target::Recycle { data, id } => Some(data.index.tree[*id].parent()),
+            Target::Remove { data, id, .. } => Some(data.index.tree[*id].parent()),
         };
         self.running = Some(Running {
             progress: progress.clone(),
             activity: Default::default(),
             started: Instant::now(),
             title,
-            recycle: matches!(target, Target::Recycle { .. }),
+            removing: matches!(target, Target::Remove { .. }),
             refreshed,
         });
         self.message = None;
@@ -435,7 +443,7 @@ impl App {
             self.workers.reveal(data.index.tree.clone(), id);
         }
     }
-    fn confirm(&mut self, id: Item) {
+    fn confirm(&mut self, id: Item, mode: Removal) {
         let Some(data) = &self.data else {
             return;
         };
@@ -444,7 +452,12 @@ impl App {
         } else if data.index.tree[id].partial() {
             self.toast("Folders with skipped items are protected");
         } else {
-            self.dialog = Some(Dialog::Confirm(id));
+            let path = data.index.tree.path(id);
+            if let Err(e) = diskglint_engine::check_removal_path(&path) {
+                self.dialog = Some(Dialog::Error(e.to_string()));
+                return;
+            }
+            self.dialog = Some(Dialog::Confirm(id, mode));
         }
     }
     fn format_date(&self, stamp: i64) -> String {

@@ -8,15 +8,18 @@ stay in memory. No sign-in, admin rights or Rust installation is needed.
 
 Click a tile to find it in the tree. Double-click a folder to zoom. Select
 a file type to filter. Esc clears filters. Press F1 for shortcuts and
-Ctrl+, for preferences. Click the scan time or skipped count for details.
+Ctrl+, for preferences. Scan time appears beside the totals. Click Scan
+details or the skipped count for more information.
 
 Logical size counts every file name. On disk attributes reported allocations
 to one name per file identity. This is not a prediction of free space after
 cleanup. Links, reparse points and unreadable data can leave gaps.
 
 Right-click and choose Show in Explorer to review a file. Diskglint always
-asks for confirmation before a move to the Recycle Bin. There is no
-permanent-delete option. Review the full path before confirming.
+asks for confirmation before a move to the Recycle Bin. The separate
+Delete permanently command (Shift+Delete) skips the bin and cannot be
+undone. Review the full path before confirming. A failed move never
+triggers permanent deletion.
 
 The installer adds a Start menu shortcut for your account. Remove it from
 Installed apps. If you used the ZIP, simply close the application and remove

@@ -316,17 +316,38 @@ impl App {
         }
     }
 
-    fn review(&self, ui: &mut Ui, index: &Index, id: Item) {
+    fn review(&self, ui: &mut Ui, index: &Index, id: Item, mode: Removal) {
         let tree = &index.tree;
         let node = tree[id];
+        let permanent = mode == Removal::Permanent;
+        if permanent {
+            ui.colored_label(
+                Colors::of(ui).red,
+                if cfg!(windows) {
+                    "This skips the Recycle Bin and can’t be undone."
+                } else {
+                    "This skips Trash and can’t be undone."
+                },
+            );
+        }
         if node.is_dir() {
+            let verb = if permanent {
+                "Permanently delete"
+            } else {
+                "Move"
+            };
+            ui.label(format!("{verb} this folder and everything in it?"));
             ui.label(format!(
-                "Move this folder and all {} files and {} subfolders inside it?",
+                "{} files   ·   {} subfolders",
                 number(node.files()),
                 number(node.folders())
             ));
         } else {
-            ui.label("Move this file out of its current folder?");
+            ui.label(if permanent {
+                "Permanently delete this file?"
+            } else {
+                "Move this file out of its current folder?"
+            });
         }
         path_block(ui, &tree.path(id));
         field(
@@ -342,8 +363,17 @@ impl App {
         if node.is_linked() {
             ui.colored_label(
                 Colors::of(ui).warn,
-                "This file has other names. Moving it may free no space.",
+                "This file has other names. Removing this one may free no space.",
             );
+        }
+        if permanent {
+            if node.is_dir() {
+                subtitle(
+                    ui,
+                    "If an item is busy or changes, deletion stops. Items already deleted can’t be recovered here.",
+                );
+            }
+            return;
         }
         subtitle(
             ui,
@@ -369,9 +399,9 @@ impl App {
                     self.details(ui, index, *id);
                 }
             }
-            Dialog::Confirm(id) => {
+            Dialog::Confirm(id, mode) => {
                 if let Some(index) = index {
-                    self.review(ui, index, *id);
+                    self.review(ui, index, *id, *mode);
                 }
             }
             Dialog::Help => shortcuts(ui),
@@ -401,9 +431,13 @@ impl App {
                 }
                 self.map = map::Treemap::default();
             }
-            Dialog::Confirm(id) => {
+            Dialog::Confirm(id, mode) => {
                 if let Some(data) = self.data.clone() {
-                    self.start(Target::Recycle { data, id: *id });
+                    self.start(Target::Remove {
+                        data,
+                        id: *id,
+                        mode: *mode,
+                    });
                 }
             }
             _ => {}
@@ -418,7 +452,7 @@ impl App {
         let title = match dialog {
             Dialog::Preferences(..) => "Preferences",
             Dialog::Issues => "Scan details",
-            Dialog::Confirm(_) => native::TRASH,
+            Dialog::Confirm(_, mode) => mode.action(),
             Dialog::Details(_) => "Item details",
             Dialog::Help => "Using Diskglint",
             Dialog::Error(_) => "Couldn’t finish this operation",
@@ -461,7 +495,7 @@ impl App {
                 }
                 let (primary, cancel, kind) = match &dialog {
                     Dialog::Preferences(..) => ("Save", true, Kind::Primary),
-                    Dialog::Confirm(_) => (native::TRASH, true, Kind::Danger),
+                    Dialog::Confirm(_, mode) => (mode.action(), true, Kind::Danger),
                     _ => ("Done", false, Kind::Primary),
                 };
                 let (yes, no) = buttons(ui, primary, cancel, kind);
@@ -503,7 +537,11 @@ fn shortcuts(ui: &mut Ui) {
         ("Ctrl+,", "Preferences"),
         ("Esc", "Clear filters, close or cancel"),
         ("Delete", "Review before moving to trash"),
+        ("Shift+Delete", "Review permanent deletion"),
     ] {
+        if !cfg!(windows) && keys == "Shift+Delete" {
+            continue;
+        }
         let shortcut = if cfg!(target_os = "macos") {
             keys.replace("Ctrl+", "Cmd+")
                 .replace("Alt+", "Option+")
