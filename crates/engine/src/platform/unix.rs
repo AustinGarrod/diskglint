@@ -1,6 +1,11 @@
 use super::*;
 use std::{fs, os::unix::fs::MetadataExt, path::Path};
 
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::read_dir;
+
 pub fn volumes() -> Vec<Volume> {
     let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else {
         return Vec::new();
@@ -18,7 +23,15 @@ pub fn volumes() -> Vec<Volume> {
         .collect();
     volumes.sort_by(|a, b| a.path.cmp(&b.path));
     volumes.dedup_by(|a, b| a.path == b.path);
+    #[cfg(target_os = "macos")]
+    macos::prepare_volumes(&mut volumes);
     volumes
+}
+
+fn stamp(seconds: i64, nanos: i64) -> i64 {
+    seconds
+        .saturating_mul(10_000_000)
+        .saturating_add(nanos / 100)
 }
 
 fn entry(name: OsString, meta: &fs::Metadata, device: u64) -> Entry {
@@ -36,10 +49,7 @@ fn entry(name: OsString, meta: &fs::Metadata, device: u64) -> Entry {
         name,
         kind,
         key,
-        stamp: meta
-            .mtime()
-            .saturating_mul(10_000_000)
-            .saturating_add(meta.mtime_nsec() / 100),
+        stamp: stamp(meta.mtime(), meta.mtime_nsec()),
         logical: if meta.is_file() { meta.len() } else { 0 },
         allocated: Some(if meta.is_file() {
             meta.blocks().saturating_mul(512)
@@ -55,6 +65,7 @@ pub(crate) fn inspect(path: &Path) -> io::Result<(Entry, u64)> {
     Ok((entry(name, &meta, meta.dev()), meta.dev()))
 }
 
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn read_dir(
     path: &Path,
     device: u64,
@@ -87,13 +98,17 @@ pub fn check_removal_path(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn open_parent(path: &Path, node: crate::Node, device: u64) -> io::Result<fs::File> {
+fn open_directory(path: &Path) -> io::Result<fs::File> {
     use rustix::fs::{Mode, OFlags, open};
-    let file = fs::File::from(open(
+    Ok(fs::File::from(open(
         path,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
-    )?);
+    )?))
+}
+
+pub(crate) fn open_parent(path: &Path, node: crate::Node, device: u64) -> io::Result<fs::File> {
+    let file = open_directory(path)?;
     let meta = file.metadata()?;
     if meta.dev() != device
         || node.key == [0; 16]
@@ -116,10 +131,7 @@ pub(crate) fn remove_one(
     // follows a link at the last component or walks a replacement subtree.
     let meta = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
     let kind = FileType::from_raw_mode(meta.st_mode);
-    let stamp = meta
-        .st_mtime
-        .saturating_mul(10_000_000)
-        .saturating_add(meta.st_mtime_nsec / 100);
+    let stamp = stamp(meta.st_mtime, meta.st_mtime_nsec);
     if node.key == [0; 16]
         || meta.st_dev as u64 != device
         || u128::from(meta.st_ino).to_le_bytes() != node.key

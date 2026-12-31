@@ -91,14 +91,14 @@ fn phase_label(phase: Phase) -> &'static str {
 
 fn counts(stage: Stage) -> String {
     let unit = if stage.phase == Phase::Reading {
-        "known folders"
+        "known folder"
     } else {
-        "items"
+        "item"
     };
     format!(
-        "{} of {} {unit}   ·   {}%",
+        "{} of {}   ·   {}%",
         number(stage.completed),
-        number(stage.total),
+        count_label(stage.total, unit),
         stage.percent()
     )
 }
@@ -436,23 +436,42 @@ mod tests {
             (Theme::Light, "scanning", false),
             (Theme::Dark, "waiting", true),
         ] {
-            let mut h = Harness::builder().with_theme(theme).with_size(vec2(780.,500.)).wgpu()
-                .with_render_cursor(false).build_eframe(|cc| {
-                    let mut app = App::new(cc,None);
+            let (location, readers) = if cfg!(target_os = "macos") {
+                ("/Volumes/Studio", 8)
+            } else {
+                (r"C:\", 12)
+            };
+            let mut h = Harness::builder()
+                .with_theme(theme)
+                .with_size(vec2(780., 500.))
+                .wgpu()
+                .with_render_cursor(false)
+                .build_eframe(|cc| {
+                    let mut app = App::new(cc, None);
                     app.prefs.reduced_motion = true;
                     app.running = Some(Running {
-                        progress: Default::default(), activity: Default::default(), started: Instant::now(),
-                        title: r"Scanning C:\".into(), removing: false, refreshed: None,
+                        progress: Default::default(),
+                        activity: Default::default(),
+                        started: Instant::now(),
+                        title: format!("Scanning {location}"),
+                        removing: false,
+                        refreshed: None,
                     });
+                    let path = PathBuf::from(location)
+                        .join("Media/Archive/Recordings from the spring session/Instrumentals/Strings/Cello/Take 04");
                     let view = ScanView {
-                        stage: Stage { phase:Phase::Reading, completed:182_517, total:342_960 },
+                        stage: Stage { phase: Phase::Reading, completed: 182_517, total: 342_960 },
                         elapsed: Duration::from_secs(if quiet { 3_905 } else { 92 }),
                         files: 1_289_216, folders: 182_517, bytes: 121_384_021_219,
-                        path: Some(r"C:\Media\Studio\Archive\Recordings from the spring session\Instrumentals\Strings\Cello\Take 04".into()),
-                        status: if quiet {"12 folder reads pending   ·   No change for 8.9 s"} else {"12 folders active   ·   228,530 items/s"}.into(),
+                        path: Some(path.display().to_string().replace('/', std::path::MAIN_SEPARATOR_STR)),
+                        status: if quiet {
+                            format!("{readers} folder reads pending   ·   No change for 8.9 s")
+                        } else {
+                            format!("{readers} folders active   ·   228,530 items/s")
+                        },
                         quiet,
                     };
-                    Preview(app,view)
+                    Preview(app, view)
                 });
             h.run_steps(4);
             h.render()

@@ -3,6 +3,9 @@ use diskglint_engine::{Category, FileType};
 use eframe::egui::{self, *};
 pub use egui_phosphor::regular as icon;
 
+pub const CONTROL_RADIUS: f32 = if cfg!(target_os = "macos") { 8. } else { 4. };
+pub const PANEL_RADIUS: u8 = if cfg!(target_os = "macos") { 13 } else { 7 };
+
 pub const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
@@ -46,7 +49,11 @@ impl Colors {
                 hover: rgb(0x30353b),
                 selected: rgb(0x24405c),
                 accent: rgb(0x8ec8ff),
-                action: rgb(0x1264ad),
+                action: if cfg!(target_os = "macos") {
+                    rgb(0x006bd6)
+                } else {
+                    rgb(0x1264ad)
+                },
                 warn: rgb(0xffc974),
                 red: rgb(0xff8b91),
                 green: rgb(0x59ddbb),
@@ -64,7 +71,11 @@ impl Colors {
                 hover: rgb(0xedf0f3),
                 selected: rgb(0xdcecff),
                 accent: rgb(0x075da8),
-                action: rgb(0x0965b3),
+                action: if cfg!(target_os = "macos") {
+                    rgb(0x006bd6)
+                } else {
+                    rgb(0x0965b3)
+                },
                 warn: rgb(0x99600d),
                 red: rgb(0xc73546),
                 green: rgb(0x007e65),
@@ -159,8 +170,8 @@ pub fn install(ctx: &Context) {
             v.window_fill = p.paper;
             v.panel_fill = p.paper;
             v.window_stroke = Stroke::new(1., p.edge);
-            v.window_corner_radius = CornerRadius::same(7);
-            v.menu_corner_radius = CornerRadius::same(7);
+            v.window_corner_radius = CornerRadius::same(PANEL_RADIUS);
+            v.menu_corner_radius = CornerRadius::same(PANEL_RADIUS);
             v.hyperlink_color = p.accent;
             v.extreme_bg_color = p.base;
             v.selection.bg_fill = p.selected;
@@ -184,7 +195,7 @@ pub fn install(ctx: &Context) {
                 &mut v.widgets.active,
                 &mut v.widgets.open,
             ] {
-                w.corner_radius = CornerRadius::same(5);
+                w.corner_radius = CornerRadius::same(if cfg!(target_os = "macos") { 8 } else { 5 });
             }
         });
     }
@@ -280,10 +291,25 @@ pub fn folder(ui: &Ui, at: Pos2, open: bool) {
     let p = ui.painter();
     let x = at.x - 8.5;
     let y = at.y - 6.5;
-    p.rect_filled(slot(x, y, 7.5, 5.), 1.3, rgb(0xd78c1b));
-    p.rect_filled(slot(x, y + 2., 16.5, 11.5), 1.6, rgb(0xe6a130));
+    let (tab, back, paper, front) = if cfg!(target_os = "macos") {
+        (
+            0x2689ce,
+            0x308ed1,
+            0xdcf3ff,
+            if open { 0x86d5ff } else { 0x55b7ef },
+        )
+    } else {
+        (
+            0xd78c1b,
+            0xe6a130,
+            0xffefca,
+            if open { 0xffd475 } else { 0xffc451 },
+        )
+    };
+    p.rect_filled(slot(x, y, 7.5, 5.), 1.3, rgb(tab));
+    p.rect_filled(slot(x, y + 2., 16.5, 11.5), 1.6, rgb(back));
     if open {
-        p.rect_filled(slot(x + 1.5, y + 3., 13.5, 7.), 1., rgb(0xffefca));
+        p.rect_filled(slot(x + 1.5, y + 3., 13.5, 7.), 1., rgb(paper));
     }
     p.rect_filled(
         slot(
@@ -293,14 +319,14 @@ pub fn folder(ui: &Ui, at: Pos2, open: bool) {
             if open { 8.5 } else { 10. },
         ),
         1.6,
-        if open { rgb(0xffd475) } else { rgb(0xffc451) },
+        rgb(front),
     );
 }
 pub fn focus(ui: &Ui, r: &Response) {
     if r.has_focus() {
         ui.painter().rect_stroke(
             r.rect.shrink(1.),
-            4.,
+            CONTROL_RADIUS,
             Stroke::new(1.5, Colors::of(ui).accent),
             StrokeKind::Inside,
         );
@@ -392,8 +418,13 @@ pub fn button(
     } else {
         rect
     };
-    ui.painter()
-        .rect(bounds, 4., fill, Stroke::new(1., edge), StrokeKind::Inside);
+    ui.painter().rect(
+        bounds,
+        CONTROL_RADIUS,
+        fill,
+        Stroke::new(1., edge),
+        StrokeKind::Inside,
+    );
     if kind == Kind::Tab(true) {
         ui.painter().rect_filled(
             slot(rect.left() + 5., rect.bottom() - 2., rect.width() - 10., 2.),
@@ -452,7 +483,11 @@ pub fn segments<T: Copy + Eq>(
     choices: &[(T, &str, &str)],
 ) -> Option<T> {
     let p = Colors::of(ui);
-    ui.painter().rect_filled(rect, 5., p.muted);
+    ui.painter().rect_filled(
+        rect,
+        if cfg!(target_os = "macos") { 10. } else { 5. },
+        p.muted,
+    );
     let inner = rect.shrink(2.);
     let width = inner.width() / choices.len() as f32;
     let mut picked = None;

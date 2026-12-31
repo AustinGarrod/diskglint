@@ -9,6 +9,20 @@ mod unix;
 #[cfg(unix)]
 pub use unix::*;
 
+// Finder and different Mac volumes can supply canonically equivalent names
+// in different forms. Only normalize text used for matching. Every actual
+// path, including names used for removal, keeps the filesystem's spelling.
+pub(crate) fn matching_text(text: &str) -> std::borrow::Cow<'_, str> {
+    #[cfg(target_os = "macos")]
+    if !text.is_ascii() {
+        use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
+        if is_nfc_quick(text.chars()) != IsNormalized::Yes {
+            return text.nfc().collect::<String>().into();
+        }
+    }
+    text.into()
+}
+
 #[derive(Clone, Debug)]
 pub struct Volume {
     pub path: PathBuf,

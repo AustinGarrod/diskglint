@@ -38,9 +38,12 @@ for target in "${targets[@]}"; do
 done
 if [[ "$arch" == universal ]]; then
     lipo -create "${binaries[@]}" -output "$executable"
-    lipo -verify_arch arm64 x86_64 "$executable"
+    # Some versions of lipo treat a second architecture as another input file.
+    lipo "$executable" -verify_arch arm64
+    lipo "$executable" -verify_arch x86_64
 else
     cp "${binaries[0]}" "$executable"
+    lipo "$executable" -verify_arch "$arch"
 fi
 chmod 755 "$executable"
 sed "s/@VERSION@/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
@@ -49,7 +52,7 @@ cp assets/diskglint.icns packaging/THIRD-PARTY.txt "$resources/"
 cp LICENSE "$resources/LICENSE.txt"
 cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$resources/Rust-Notices.html"
 codesign --force --sign - --timestamp=none "$app"
-codesign --verify --strict --verbose=2 "$app"
+codesign --verify --all-architectures --strict --verbose=2 "$app"
 archive="Diskglint-$version-macos-$arch-local.zip"
 ditto -c -k --keepParent "$app" "$stage/$archive"
 cp "$stage/$archive" dist/macos/

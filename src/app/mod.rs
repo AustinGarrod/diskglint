@@ -1,5 +1,7 @@
 mod dialogs;
 mod home;
+#[cfg(target_os = "macos")]
+mod macos;
 mod map;
 mod scanning;
 mod table;
@@ -20,6 +22,27 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+
+const SETTINGS: &str = if cfg!(target_os = "macos") {
+    "Settings"
+} else {
+    "Preferences"
+};
+const SCAN_VOLUME: &str = if cfg!(target_os = "macos") {
+    "Scan a volume"
+} else {
+    "Scan a drive"
+};
+const SHOW_VOLUMES: &str = if cfg!(target_os = "macos") {
+    "Return to volumes"
+} else {
+    "Return to drives"
+};
+
+fn count_label(n: impl Into<u64>, noun: &str) -> String {
+    let n = n.into();
+    format!("{} {noun}{}", number(n), if n == 1 { "" } else { "s" })
+}
 
 struct Running {
     progress: Arc<Progress>,
@@ -47,6 +70,8 @@ enum Dialog {
 
 pub struct App {
     workers: Workers,
+    #[cfg(target_os = "macos")]
+    menu: Option<macos::MenuBar>,
     prefs: Preferences,
     loaded: bool,
     offset: time::UtcOffset,
@@ -98,6 +123,8 @@ impl App {
         theme::apply(ctx, &prefs);
         Self {
             workers: Workers::new(ctx),
+            #[cfg(target_os = "macos")]
+            menu: macos::MenuBar::install(ctx),
             prefs,
             loaded: false,
             offset: time::UtcOffset::UTC,
@@ -158,6 +185,7 @@ impl App {
                     self.start(Target::Open(path));
                 }
             }
+            Event::SavePanelClosed => self.picking = false,
             Event::Volumes(list) => self.volumes = Some(list),
             Event::Finished(progress, result) => {
                 // A cancelled worker can finish a slow OS call after the next
@@ -255,10 +283,27 @@ impl App {
         self.message = Some((text.into(), Instant::now() + Duration::from_millis(2900)));
     }
 
+    fn begin_panel(&mut self) {
+        self.picking = true;
+        #[cfg(target_os = "macos")]
+        if let Some(menu) = &self.menu {
+            menu.set_panel(true);
+        }
+    }
     fn pick(&mut self) {
         if !self.picking && self.running.is_none() {
-            self.picking = true;
+            self.begin_panel();
             self.workers.select_folder();
+        }
+    }
+    fn export(&mut self) {
+        if let Some(data) = &self.data
+            && self.running.is_none()
+            && !self.picking
+        {
+            let index = data.index.clone();
+            self.begin_panel();
+            self.workers.export(index);
         }
     }
     fn start(&mut self, target: Target) {
@@ -477,6 +522,11 @@ impl App {
 }
 
 impl eframe::App for App {
+    #[cfg(target_os = "macos")]
+    fn raw_input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
+        self.menu_input(ctx, input);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         while let Ok(event) = self.workers.events.try_recv() {
@@ -490,11 +540,12 @@ impl eframe::App for App {
             }
         }
         if self.dialog.is_none() && self.running.is_none() && self.loaded && !self.picking {
-            self.keys(&ctx);
             if let Some(path) =
                 ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()))
             {
                 self.start(Target::Open(path));
+            } else {
+                self.keys(&ctx);
             }
         }
         let p = Colors::of(ui);
@@ -530,6 +581,8 @@ impl eframe::App for App {
             self.scanning(ui, rect);
         }
         self.dialogs(&ctx);
+        #[cfg(target_os = "macos")]
+        self.update_menu(&ctx);
         if let Some((text, until)) = &self.message {
             if *until > Instant::now() {
                 let width = (text.chars().count() as f32 * 7.8 + 42.).min(rect.width() - 24.);
@@ -545,6 +598,8 @@ impl eframe::App for App {
             }
         }
         if ctx.input(|i| !i.raw.hovered_files.is_empty())
+            && self.loaded
+            && !self.picking
             && self.running.is_none()
             && self.dialog.is_none()
         {

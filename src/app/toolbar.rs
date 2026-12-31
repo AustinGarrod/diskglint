@@ -42,7 +42,11 @@ impl App {
             ui,
             slot(at, y, 30., height),
             "back",
-            icon::ARROW_LEFT,
+            if cfg!(target_os = "macos") {
+                icon::CARET_LEFT
+            } else {
+                icon::ARROW_LEFT
+            },
             "",
             &navigation_hint("Back", "Left"),
             active(!self.back.is_empty()),
@@ -56,7 +60,11 @@ impl App {
             ui,
             slot(at, y, 30., height),
             "forward",
-            icon::ARROW_RIGHT,
+            if cfg!(target_os = "macos") {
+                icon::CARET_RIGHT
+            } else {
+                icon::ARROW_RIGHT
+            },
             "",
             &navigation_hint("Forward", "Right"),
             active(!self.forward.is_empty()),
@@ -95,14 +103,20 @@ impl App {
         }
         at += 40.;
         let last = r.right() - 10.;
-        let scan_w = if wide { 137. } else { 102. };
+        let scan_w = if !wide {
+            102.
+        } else if cfg!(target_os = "macos") {
+            154.
+        } else {
+            137.
+        };
         let scan = slot(last - 78. - scan_w, y, scan_w, height);
         let search_w = (r.width() * 0.2).clamp(164., 304.);
         let search_x = scan.left() - 56. - search_w;
         let location = slot(at, y, search_x - at - 9., height);
         ui.painter().rect(
             location,
-            4.,
+            CONTROL_RADIUS,
             p.paper,
             Stroke::new(1., p.edge),
             StrokeKind::Inside,
@@ -170,7 +184,7 @@ impl App {
         vline(ui, scan.left() - 9., y + 5., y + height - 5., p.edge);
         ui.painter().rect(
             scan,
-            4.,
+            CONTROL_RADIUS,
             p.paper,
             Stroke::new(1., p.edge),
             StrokeKind::Inside,
@@ -181,7 +195,13 @@ impl App {
             slot(scan.left() + 1., y + 1., scan_w - 32., height - 2.),
             "choose",
             icon::FOLDER_OPEN,
-            if wide { "Scan folder" } else { "Scan" },
+            if !wide {
+                "Scan"
+            } else if cfg!(target_os = "macos") {
+                "Open Folder…"
+            } else {
+                "Scan folder"
+            },
             &format!("Choose a folder to scan ({})", short("O")),
             Kind::Plain,
         )
@@ -196,7 +216,7 @@ impl App {
             "drives",
             icon::CARET_DOWN,
             "",
-            "Scan a drive",
+            SCAN_VOLUME,
             Kind::Plain,
         );
         Popup::menu(&drives).show(|ui| {
@@ -215,7 +235,7 @@ impl App {
             if action(ui, icon::ARROW_CLOCKWISE, "Refresh volumes", "", false) {
                 self.workers.volumes();
             }
-            if action(ui, icon::HOUSE, "Return to drives", "", false) {
+            if action(ui, icon::HOUSE, SHOW_VOLUMES, "", false) {
                 self.data = None;
                 self.revision += 1;
                 self.requested = None;
@@ -230,7 +250,7 @@ impl App {
             "settings",
             icon::GEAR_SIX,
             "",
-            "Preferences",
+            SETTINGS,
             Kind::Plain,
         )
         .clicked()
@@ -255,7 +275,7 @@ impl App {
                 &short("E"),
                 false,
             ) {
-                self.workers.export(data.index.clone());
+                self.export();
             }
             if action(ui, icon::WARNING_CIRCLE, "Scan details", "", false) {
                 self.dialog = Some(Dialog::Issues);
@@ -408,9 +428,20 @@ impl App {
         let is_focused = ui.memory(|m| m.has_focus(id));
         ui.painter().rect(
             r,
-            4.,
+            if cfg!(target_os = "macos") {
+                r.height() * 0.5
+            } else {
+                CONTROL_RADIUS
+            },
             p.paper,
-            Stroke::new(1., if is_focused { p.accent } else { p.edge }),
+            Stroke::new(
+                if is_focused && cfg!(target_os = "macos") {
+                    2.
+                } else {
+                    1.
+                },
+                if is_focused { p.accent } else { p.edge },
+            ),
             StrokeKind::Inside,
         );
         glyph(
@@ -440,6 +471,15 @@ impl App {
         );
         if self.focus_search {
             response.request_focus();
+            #[cfg(target_os = "macos")]
+            if let Some(mut state) = TextEdit::load_state(ui.ctx(), id) {
+                use egui::text::{CCursor, CCursorRange};
+                let end = CCursor::new(self.query.text.chars().count());
+                state
+                    .cursor
+                    .set_char_range(Some(CCursorRange::two(CCursor::new(0), end)));
+                TextEdit::store_state(ui.ctx(), id, state);
+            }
             self.focus_search = false;
         }
         if response.changed() {
@@ -533,7 +573,13 @@ impl App {
                 } else {
                     "Del"
                 };
-                if action(ui, icon::TRASH, native::TRASH, shortcut, true) {
+                if action(
+                    ui,
+                    icon::TRASH,
+                    native::TRASH,
+                    shortcut,
+                    !cfg!(target_os = "macos"),
+                ) {
                     self.confirm(id, Removal::Recycle);
                 }
                 let shortcut = if cfg!(windows) { "Shift+Del" } else { "" };
@@ -591,10 +637,14 @@ impl App {
             return;
         }
         if pressed(Modifiers::COMMAND, Key::E) {
-            self.workers.export(data.index.clone());
+            self.export();
             return;
         }
-        if pressed(Modifiers::COMMAND, Key::C) {
+        // The native backend translates Cmd/Ctrl+C to Copy before egui sees
+        // the key event. Text edits above retain their own clipboard handling.
+        if pressed(Modifiers::COMMAND, Key::C)
+            || ctx.input(|i| i.events.contains(&egui::Event::Copy))
+        {
             self.copy_path(ctx, self.selected);
             return;
         }

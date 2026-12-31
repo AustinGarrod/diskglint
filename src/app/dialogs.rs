@@ -216,9 +216,9 @@ impl App {
             ui,
             "Contents",
             format!(
-                "{} files and {} folders",
-                number(root.files()),
-                number(root.folders())
+                "{} and {}",
+                count_label(root.files(), "file"),
+                count_label(root.folders(), "folder")
             ),
         );
         field(
@@ -244,7 +244,11 @@ impl App {
         field(ui, "Read errors", number(omitted.errors));
         subtitle(
             ui,
-            "Linked folders, reparse points and special files are skipped. Permission errors leave the affected folder incomplete.",
+            if cfg!(target_os = "macos") {
+                "Symbolic links, mounted volumes and special files are skipped. Permission errors leave the affected folder incomplete."
+            } else {
+                "Linked folders, reparse points and special files are skipped. Permission errors leave the affected folder incomplete."
+            },
         );
         if !tree.patterns().is_empty() {
             subtitle(
@@ -338,9 +342,9 @@ impl App {
             };
             ui.label(format!("{verb} this folder and everything in it?"));
             ui.label(format!(
-                "{} files   ·   {} subfolders",
-                number(node.files()),
-                number(node.folders())
+                "{}   ·   {}",
+                count_label(node.files(), "file"),
+                count_label(node.folders(), "subfolder")
             ));
         } else {
             ui.label(if permanent {
@@ -380,7 +384,7 @@ impl App {
             if cfg!(windows) {
                 "Restore it from the Recycle Bin if needed. Diskglint won’t permanently delete it if recycling is unavailable."
             } else {
-                "You can recover it from Trash. Diskglint won’t permanently delete it if Trash is unavailable."
+                "To restore it, select it in Finder’s Trash and choose File → Put Back. If Trash is unavailable, Diskglint leaves the item in place."
             },
         );
     }
@@ -450,7 +454,7 @@ impl App {
             return;
         };
         let title = match dialog {
-            Dialog::Preferences(..) => "Preferences",
+            Dialog::Preferences(..) => SETTINGS,
             Dialog::Issues => "Scan details",
             Dialog::Confirm(_, mode) => mode.action(),
             Dialog::Details(_) => "Item details",
@@ -458,7 +462,9 @@ impl App {
             Dialog::Error(_) => "Couldn’t finish this operation",
         };
         let style = ctx.global_style();
-        let frame = Frame::popup(&style).inner_margin(20).corner_radius(7.);
+        let frame = Frame::popup(&style)
+            .inner_margin(20)
+            .corner_radius(PANEL_RADIUS);
         let result = Modal::new(Id::unique(("dialog", title)))
             .frame(frame)
             .show(ctx, |ui| {
@@ -522,33 +528,30 @@ fn shortcuts(ui: &mut Ui) {
         "The map uses size for area and file type for color. Share is a percentage of the current folder. Scan details lists skipped items.",
     );
     section(ui, "Keyboard shortcuts");
-    for (keys, what) in [
-        ("Ctrl+O", "Choose a drive or folder"),
-        ("Ctrl+F", "Find by name"),
-        ("F5 / Ctrl+R", "Rescan the full location"),
-        ("Up / Down", "Select a row"),
-        ("Left / Right", "Collapse or expand a folder"),
-        ("Enter", "Zoom to folder or reveal file"),
-        ("Space", "Inspect details"),
-        ("Alt+Left / Right", "Back or forward"),
-        ("Alt+Up", "Go to parent"),
-        ("Ctrl+C", "Copy selected path"),
-        ("Ctrl+E", "Export current folder to CSV"),
-        ("Ctrl+,", "Preferences"),
-        ("Esc", "Clear filters, close or cancel"),
-        ("Delete", "Review before moving to trash"),
-        ("Shift+Delete", "Review permanent deletion"),
+    let (open, trash) = if cfg!(target_os = "macos") {
+        ("Choose a folder or volume", "Review a move to Trash")
+    } else {
+        ("Choose a drive or folder", "Review before moving to trash")
+    };
+    for (keys, mac, what) in [
+        ("Ctrl+O", "⌘O", open),
+        ("Ctrl+F", "⌘F", "Find by name"),
+        ("F5 / Ctrl+R", "⌘R", "Rescan the full location"),
+        ("Up / Down", "↑ / ↓", "Select a row"),
+        ("Left / Right", "← / →", "Collapse or expand a folder"),
+        ("Enter", "Return", "Zoom to folder or reveal file"),
+        ("Space", "Space", "Inspect details"),
+        ("Alt+Left / Right", "⌥← / ⌥→", "Back or forward"),
+        ("Alt+Up", "⌥↑", "Go to parent"),
+        ("Ctrl+C", "⌘C", "Copy selected path"),
+        ("Ctrl+E", "⌘E", "Export current folder to CSV"),
+        ("Ctrl+,", "⌘,", SETTINGS),
+        ("Esc", "Esc", "Clear filters, close or cancel"),
+        ("Delete", "⌘⌫", trash),
     ] {
-        if !cfg!(windows) && keys == "Shift+Delete" {
-            continue;
-        }
-        let shortcut = if cfg!(target_os = "macos") {
-            keys.replace("Ctrl+", "Cmd+")
-                .replace("Alt+", "Option+")
-                .replace("Delete", "Cmd+Backspace")
-        } else {
-            keys.into()
-        };
-        field(ui, &shortcut, what);
+        field(ui, if cfg!(target_os = "macos") { mac } else { keys }, what);
+    }
+    if cfg!(windows) {
+        field(ui, "Shift+Delete", "Review permanent deletion");
     }
 }

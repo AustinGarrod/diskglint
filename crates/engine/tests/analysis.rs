@@ -80,6 +80,40 @@ fn sort_direction_and_empty_results() -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_search_and_exclusions_match_equivalent_accents_without_renaming() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let nested = dir.path().join("de\u{301}cor");
+    fs::create_dir(&nested)?;
+    fs::write(nested.join("café.txt"), b"one")?;
+    fs::write(dir.path().join("cafe\u{301}.jpg"), b"two")?;
+    fs::write(dir.path().join("cafe.jpg"), b"plain")?;
+    let p = Progress::default();
+    let tree = scan(dir.path(), &Options::default(), &p)?;
+    let index = Index::new(tree.into(), ROOT, Metric::Logical);
+    for name in ["CAFÉ", "cafe\u{301}"] {
+        let matches = index.list(Query {
+            text: name.into(),
+            ..Default::default()
+        });
+        assert_eq!(matches.rows.len(), 2, "{name:?}");
+        for id in matches.rows {
+            let path = index.tree.verify(id, true)?;
+            assert_eq!(fs::metadata(path)?.len(), 3);
+        }
+    }
+    let options = Options {
+        patterns: vec!["décor/cafe\u{301}.txt".into(), "café.jpg".into()],
+        ..Default::default()
+    };
+    let filtered = scan(dir.path(), &options, &p)?;
+    assert_eq!(filtered.omissions().excluded, 2);
+    assert_eq!(filtered[ROOT].files(), 1);
+    assert_eq!(filtered[ROOT].size(Metric::Logical), 5);
+    Ok(())
+}
+
 #[test]
 fn very_wide_directories_support_virtual_position_lookups() -> io::Result<()> {
     let temp = tempfile::tempdir()?;

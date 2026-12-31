@@ -23,6 +23,10 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 rustix = { version = "1", features = ["fs"] }
 sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+unicode-normalization = "0.1"
+
 [dev-dependencies]
 tempfile = "3.27"
 

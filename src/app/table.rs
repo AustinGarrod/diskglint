@@ -1,6 +1,14 @@
 use super::*;
 use diskglint_engine::{Category, FileType, Index, TypeColumn};
 
+// AccessKit maps ListBoxOption to static text on macOS. Its boolean selection
+// value then hides the name and size. A tree item exposes a named AXRow.
+const ITEM_ROLE: Role = if cfg!(target_os = "macos") {
+    Role::TreeItem
+} else {
+    Role::ListBoxOption
+};
+
 #[derive(Clone, Copy)]
 struct Columns {
     name: f32,
@@ -10,6 +18,15 @@ struct Columns {
     modified: f32,
     end: f32,
 }
+fn highlight(ui: &Ui, area: Rect, fill: Color32) {
+    if cfg!(target_os = "macos") {
+        ui.painter()
+            .rect_filled(area.shrink2(vec2(5., 1.)), 6., fill);
+    } else {
+        ui.painter().rect_filled(area, 0., fill);
+    }
+}
+
 impl Columns {
     fn new(r: Rect, show_count: bool) -> Self {
         let end = r.right() - 17.;
@@ -422,7 +439,7 @@ impl App {
         let hot = ui.interact(r, ui.scope_id().with(("node", id)), Sense::click());
         hot.widget_info(|| {
             WidgetInfo::selected(
-                Role::ListBoxOption,
+                ITEM_ROLE,
                 true,
                 selected,
                 format!(
@@ -459,9 +476,8 @@ impl App {
             self.row_hover = Some(id);
         }
         if selected || hot.hovered() || Some(id) == self.hover {
-            ui.painter()
-                .rect_filled(r, 0., if selected { p.selected } else { p.hover });
-            if selected {
+            highlight(ui, r, if selected { p.selected } else { p.hover });
+            if selected && !cfg!(target_os = "macos") {
                 ui.painter()
                     .rect_filled(slot(r.left(), r.top(), 3., r.height()), 0., p.accent);
             }
@@ -643,9 +659,9 @@ impl App {
         ));
         if node.is_dir() {
             ui.label(format!(
-                "{} files   ·   {} folders",
-                number(node.files()),
-                number(node.folders())
+                "{}   ·   {}",
+                count_label(node.files(), "file"),
+                count_label(node.folders(), "folder")
             ));
         } else if let Some(ty) = index.file_type(id) {
             ui.label(format!("{}   ·   {}", ty.category.label(), ty.label()));
@@ -692,11 +708,7 @@ impl App {
             label(
                 ui,
                 slot(x + 102., y, end - x - 102., 41.),
-                if index.types.len() == 1 {
-                    "1 extension".to_owned()
-                } else {
-                    format!("{} extensions", number(index.types.len() as u64))
-                },
+                count_label(index.types.len() as u64, "extension"),
                 regular(12.5),
                 p.dim,
                 Align::Max,
@@ -765,21 +777,21 @@ impl App {
                 let related = selected.is_some_and(|selected| std::ptr::eq(selected, ty));
                 resp.widget_info(|| {
                     WidgetInfo::selected(
-                        Role::ListBoxOption,
+                        ITEM_ROLE,
                         true,
                         active,
                         format!(
-                            "{}, {} files, {}",
+                            "{}, {}, {}",
                             ty.label(),
-                            number(ty.count),
+                            count_label(ty.count, "file"),
                             self.prefs.bytes(ty.bytes)
                         ),
                     )
                 });
                 if active || related || resp.hovered() {
-                    ui.painter().rect_filled(
+                    highlight(
+                        ui,
                         area,
-                        0.,
                         if active || related {
                             p.selected
                         } else {
@@ -919,9 +931,9 @@ impl App {
         vline(ui, x, y + 8., r.bottom() - 8., p.edge);
         x += 12.;
         let stats = format!(
-            "{} files   ·   {} folders   ·   {} {}   ·   Scan time {}",
-            number(total.files()),
-            number(total.folders()),
+            "{}   ·   {}   ·   {} {}   ·   Scan time {}",
+            count_label(total.files(), "file"),
+            count_label(total.folders(), "folder"),
             self.prefs.bytes(data.index.size(scope)),
             data.index.metric.label().to_lowercase(),
             scan_time(self.elapsed)

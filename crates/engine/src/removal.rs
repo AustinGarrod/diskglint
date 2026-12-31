@@ -7,6 +7,29 @@ pub(crate) fn changed() -> io::Error {
     io::Error::other("The item changed during deletion. Rescan and review the remaining items.")
 }
 
+// macOS can unlink an AppleDouble sidecar automatically when its owner is
+// removed on exFAT. Process reviewed sidecars first so every entry gets its
+// own identity check. Never synthesize a name or ignore a missing file.
+fn pending(_tree: &Tree, ids: Range<Id>) -> impl Iterator<Item = Id> {
+    #[cfg(target_os = "macos")]
+    let ids = {
+        let mut order: Vec<_> = ids.collect();
+        order.sort_by_key(|&id| {
+            let depth = _tree
+                .os_name(id)
+                .as_encoded_bytes()
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .take_while(|part| *part == b"._")
+                .count();
+            std::cmp::Reverse(depth)
+        });
+        order.into_iter()
+    };
+    ids
+}
+
 /// Verify the whole selection before removing anything, then visit only
 /// the reviewed names. A failed delete stops the walk. The number already
 /// removed is reported by the Deleting stage so callers can refresh on error.
@@ -23,17 +46,17 @@ pub fn delete_permanently(tree: &Tree, id: Id, progress: &Progress) -> io::Resul
 
     // Pin the parent and hold one handle per depth. The first frame limits
     // this operation to the selected item even when it has siblings.
-    struct Folder {
+    struct Folder<I> {
         id: Id,
         handle: File,
-        pending: Range<Id>,
+        pending: I,
     }
     let parent = target.parent();
     path.pop();
     let mut stack = vec![Folder {
         id: parent,
         handle: platform::open_parent(&path, tree[parent], tree.device)?,
-        pending: id..id + 1,
+        pending: pending(tree, id..id + 1),
     }];
     let mut removed = 0;
     while let Some(folder) = stack.last_mut() {
@@ -45,7 +68,7 @@ pub fn delete_permanently(tree: &Tree, id: Id, progress: &Progress) -> io::Resul
                 stack.push(Folder {
                     id: next,
                     handle: platform::open_parent(&path, node, tree.device)?,
-                    pending: node.children(),
+                    pending: pending(tree, node.children()),
                 });
                 continue;
             }

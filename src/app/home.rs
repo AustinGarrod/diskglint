@@ -65,7 +65,11 @@ impl App {
             slot(right - 146., top + 2., 146., 34.),
             "browse",
             icon::FOLDER_OPEN,
-            "Choose folder…",
+            if cfg!(target_os = "macos") {
+                "Open Folder…"
+            } else {
+                "Choose folder…"
+            },
             "Open folder picker",
             Kind::Primary,
         )
@@ -104,10 +108,11 @@ impl App {
         let mut list = child(ui, "volumes", bounds);
         list.spacing_mut().item_spacing = Vec2::ZERO;
         if volumes.is_empty() {
-            let text = if self.volumes.is_some() {
-                "No drives found. Choose a folder or refresh the list."
-            } else {
-                "Looking for drives…"
+            let text = match (self.volumes.is_some(), cfg!(target_os = "macos")) {
+                (true, true) => "No volumes found. Choose a folder or refresh the list.",
+                (true, false) => "No drives found. Choose a folder or refresh the list.",
+                (false, true) => "Looking for volumes…",
+                (false, false) => "Looking for drives…",
             };
             label(&list, bounds, text, regular(13.5), p.dim, Align::Center);
         }
@@ -285,7 +290,7 @@ impl App {
             "prefs",
             icon::GEAR_SIX,
             "",
-            "Preferences",
+            SETTINGS,
             Kind::Plain,
         )
         .clicked()

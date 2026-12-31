@@ -149,12 +149,13 @@ fn invalid_requests_fail_closed() {
     assert_eq!(t[ROOT].share(Logical, &t[ROOT]), 0.);
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn sparse_file_exceeds_four_gib_without_using_four_gib() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("large.bin");
     let file = fs::File::create(&path)?;
+    #[cfg(windows)]
     assert!(
         std::process::Command::new("fsutil")
             .args(["sparse", "setflag"])
@@ -184,7 +185,7 @@ fn unpaired_utf16_stays_lossless() -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, unix))]
 #[test]
 fn unreadable_directory_is_reported_without_losing_siblings() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -193,16 +194,33 @@ fn unreadable_directory_is_reported_without_losing_siblings() -> io::Result<()> 
     fs::write(locked.join("hidden"), b"secret")?;
     fs::write(dir.path().join("visible"), b"readable")?;
     // This ACL applies solely to a disposable directory. Restore before asserting.
+    #[cfg(windows)]
     let acl = |args: &[&str]| {
         std::process::Command::new("icacls")
             .arg(&locked)
             .args(args)
             .output()
     };
+    #[cfg(windows)]
     assert!(acl(&["/deny", "*S-1-1-0:(RD)"])?.status.success());
+    #[cfg(unix)]
+    let original = fs::metadata(&locked)?.permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+        // Root or a privileged test runner can still enumerate the directory.
+        if fs::read_dir(&locked).is_ok() {
+            fs::set_permissions(&locked, original)?;
+            return Ok(());
+        }
+    }
     let result = scan(dir.path(), &Options::default(), &Progress::default());
     let denied_root = scan(&locked, &Options::default(), &Progress::default());
+    #[cfg(windows)]
     assert!(acl(&["/remove:d", "*S-1-1-0"])?.status.success());
+    #[cfg(unix)]
+    fs::set_permissions(&locked, original)?;
     let tree = result?;
     assert_eq!(tree.omissions().errors, 1);
     assert_eq!(tree[ROOT].size(Logical), 8);
@@ -217,6 +235,44 @@ fn unreadable_directory_is_reported_without_losing_siblings() -> io::Result<()> 
     )?;
     assert!(!next[ROOT].partial());
     assert_eq!(next[ROOT].size(Logical), 14);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn apfs_batch_matches_stat_across_multiple_buffers() -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, symlink};
+
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    for n in 0..900 {
+        let name = format!("côté, 旅行 {n:04}.bin");
+        fs::write(dir.join(name), vec![0xa5; n % 59])?;
+    }
+    let audio = dir.join("sound");
+    fs::write(&audio, b"data")?;
+    fs::write(audio.join("..namedfork/rsrc"), vec![2; 9200])?;
+    fs::create_dir(dir.join("empty"))?;
+    symlink(&audio, dir.join("shortcut"))?;
+    let tree = run(dir);
+    assert_eq!(tree[ROOT].files(), 901);
+    assert_eq!(tree[ROOT].folders(), 1);
+    assert_eq!(tree.omissions().links, 1);
+    assert_eq!(tree.omissions().errors, 0);
+    let mut logical = 0;
+    let mut allocated = 0;
+    for id in tree.ids().skip(1) {
+        let meta = fs::symlink_metadata(tree.verify(id, false)?)?;
+        if meta.is_file() {
+            assert_eq!(tree[id].size(Logical), meta.len());
+            assert_eq!(tree[id].size(Allocated), meta.blocks() * 512);
+            assert_eq!(tree[id].modified(), meta.mtime());
+            logical += meta.len();
+            allocated += meta.blocks() * 512;
+        }
+    }
+    assert_eq!(tree[ROOT].size(Logical), logical);
+    assert_eq!(tree[ROOT].size(Allocated), allocated);
     Ok(())
 }
 

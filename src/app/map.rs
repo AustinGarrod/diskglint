@@ -755,7 +755,7 @@ impl App {
                 label(
                     ui,
                     slot(name_rect.left(), bounds.bottom() - 32., width, 23.),
-                    format!("{} files", number(ty.count)),
+                    count_label(ty.count, "file"),
                     regular(12.),
                     ink,
                     Align::Min,
@@ -772,9 +772,9 @@ impl App {
             response
                 .on_hover_cursor(CursorIcon::PointingHand)
                 .on_hover_text_at_pointer(format!(
-                    "{}  ·  {} files  ·  {}  ·  {}\nClick to filter",
+                    "{}  ·  {}  ·  {}  ·  {}\nClick to filter",
                     ty.label(),
-                    number(ty.count),
+                    count_label(ty.count, "file"),
                     self.prefs.bytes(ty.bytes),
                     percent(ty.bytes as f64 / total as f64)
                 ));

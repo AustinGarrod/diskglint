@@ -29,7 +29,13 @@ fn render_desktop() {
         ("dark", Theme::Dark, 1240., 810., 1.),
         ("light", Theme::Light, 1240., 810., 1.),
         ("compact", Theme::Light, 780., 500., 1.),
-        ("retina", Theme::Dark, 1060., 670., 1.5),
+        (
+            "retina",
+            Theme::Dark,
+            1060.,
+            670.,
+            if cfg!(target_os = "macos") { 2. } else { 1.5 },
+        ),
     ] {
         let mut harness = Harness::builder()
             .with_size(vec2(w, h))
@@ -48,12 +54,14 @@ fn render_desktop() {
         harness.run_steps(5);
         let app = harness.state();
         assert!(app.data.is_some() || app.dialog.is_some());
-        harness
-            .render()
-            .unwrap()
-            .save(output.join(format!("{name}.png")))
-            .unwrap();
-        if std::env::var_os("DISKGLINT_DETAILS").is_some() && matches!(name, "compact" | "light") {
+        let frame = harness.render().unwrap();
+        assert_eq!(frame.width(), (w * scale) as u32);
+        assert_eq!(frame.height(), (h * scale) as u32);
+        frame.save(output.join(format!("{name}.png"))).unwrap();
+        if std::env::var_os("DISKGLINT_DETAILS").is_some()
+            && (matches!(name, "compact" | "light")
+                || (cfg!(target_os = "macos") && name == "retina"))
+        {
             let snap = |h: &mut Harness<'_, App>, which: &str| {
                 if which != "context" {
                     h.event(egui::Event::PointerGone);
@@ -64,9 +72,14 @@ fn render_desktop() {
                     .save(output.join(format!("{name}-{which}.png")))
                     .unwrap();
             };
-            click(&mut harness, "Preferences");
+            click(&mut harness, SETTINGS);
             snap(&mut harness, "prefs");
             click(&mut harness, "Cancel");
+            if cfg!(target_os = "macos") {
+                key(&mut harness, Key::F1);
+                snap(&mut harness, "help");
+                key(&mut harness, Key::Escape);
+            }
             key(&mut harness, Key::ArrowDown);
             key(&mut harness, Key::ArrowRight);
             key(&mut harness, Key::ArrowRight);
@@ -154,7 +167,7 @@ fn render_desktop() {
 use egui_kittest::kittest::Queryable;
 use std::fs;
 
-fn fixture() -> (tempfile::TempDir, Harness<'static, App>) {
+pub(super) fn fixture() -> (tempfile::TempDir, Harness<'static, App>) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().to_path_buf();
     fs::create_dir_all(path.join("Films")).unwrap();
@@ -205,7 +218,7 @@ fn tabs_metric_search_and_extension_filters() {
         Metric::Allocated
     );
     click(&mut h, "Logical");
-    h.get_by_label_contains(".mp4, 1 files").click();
+    h.get_by_label_contains(".mp4, 1 file,").click();
     h.run_steps(4);
     settle(&mut h);
     let data = h.state().data.as_ref().unwrap();
@@ -223,6 +236,103 @@ fn tabs_metric_search_and_extension_filters() {
     assert_eq!(data.index.tree.name(data.list.rows[0]), "island.mov");
     key(&mut h, Key::Escape);
     assert!(!h.state().query.filtered());
+}
+
+#[test]
+fn dropping_a_folder_opens_it_only_when_idle() {
+    #[derive(Debug)]
+    struct DropPath(PathBuf);
+    impl egui::DroppedFile for DropPath {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            panic!("scanning should only request a path")
+        }
+    }
+    let (dir, mut h) = fixture();
+    let drop_path = |h: &mut Harness<'_, App>, name: &str| {
+        h.input_mut()
+            .dropped_files
+            .push(Arc::new(DropPath(dir.path().join(name))));
+        settle(h);
+    };
+    let initial = h.state().data.clone().unwrap();
+    click(&mut h, SETTINGS);
+    drop_path(&mut h, "Films");
+    assert!(matches!(h.state().dialog, Some(Dialog::Preferences(..))));
+    click(&mut h, "Cancel");
+    assert!(Arc::ptr_eq(&initial, h.state().data.as_ref().unwrap()));
+    drop_path(&mut h, "budget.csv");
+    assert!(matches!(h.state().dialog, Some(Dialog::Error(_))));
+    click(&mut h, "Done");
+    assert!(Arc::ptr_eq(&initial, h.state().data.as_ref().unwrap()));
+    drop_path(&mut h, "Films");
+    let tree = &h.state().data.as_ref().unwrap().index.tree;
+    assert_eq!(
+        tree.root(),
+        fs::canonicalize(dir.path().join("Films")).unwrap()
+    );
+    assert_eq!(tree[ROOT].files(), 2);
+}
+
+#[test]
+fn native_copy_event_uses_the_selection_unless_editing_text() {
+    let (_dir, mut h) = fixture();
+    key(&mut h, Key::ArrowDown);
+    let tree = &h.state().data.as_ref().unwrap().index.tree;
+    let expected = UserPath(&tree.root().join("Films")).to_string();
+    h.event(egui::Event::Copy);
+    h.step();
+    let copied = |h: &Harness<'_, App>| {
+        h.output().platform_output.commands.iter().any(
+            |command| matches!(command, egui::OutputCommand::CopyText(text) if text == &expected),
+        )
+    };
+    assert!(copied(&h));
+
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    h.run_steps(3);
+    assert!(h.ctx.text_edit_focused());
+    h.event(egui::Event::Copy);
+    h.step();
+    assert!(!copied(&h));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn command_backspace_only_reviews_trash_and_leaves_search_edits_alone() {
+    let (dir, mut h) = fixture();
+    key(&mut h, Key::ArrowDown);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Backspace);
+    h.run_steps(3);
+    assert!(matches!(
+        h.state().dialog,
+        Some(Dialog::Confirm(_, Removal::Recycle))
+    ));
+    key(&mut h, Key::Escape);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    h.run_steps(3);
+    h.event(egui::Event::Text("Films".into()));
+    h.run_steps(3);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Backspace);
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none());
+    assert!(dir.path().join("Films/shore.mp4").is_file());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn find_reselects_an_existing_unicode_query() {
+    let (_dir, mut h) = fixture();
+    for text in ["café résumé", "shore"] {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+        h.run_steps(3);
+        h.event(egui::Event::Text(text.to_owned()));
+        settle(&mut h);
+        assert_eq!(h.state().query.text, text);
+    }
+    assert_eq!(h.state().data.as_ref().unwrap().list.rows.len(), 1);
 }
 
 #[test]
@@ -303,9 +413,51 @@ fn context_menus_refresh_only_the_target_and_cancel_is_non_destructive() {
 }
 
 #[test]
+fn system_appearance_tracks_platform_changes_until_overridden() {
+    let (_dir, mut h) = fixture();
+    for theme in [Theme::Dark, Theme::Light] {
+        h.input_mut().system_theme = Some(theme);
+        h.run_steps(3);
+        assert_eq!(h.ctx.theme(), theme);
+    }
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
+    h.run_steps(3);
+    click(&mut h, "Dark");
+    click(&mut h, "Save");
+    h.input_mut().system_theme = Some(Theme::Light);
+    h.run_steps(3);
+    assert_eq!(h.ctx.theme(), Theme::Dark);
+    click(&mut h, SETTINGS);
+    click(&mut h, "System");
+    click(&mut h, "Save");
+    assert_eq!(h.ctx.theme(), Theme::Light);
+}
+
+#[test]
+fn navigation_shortcuts_and_rescan_keep_the_expected_scope() {
+    let (dir, mut h) = fixture();
+    key(&mut h, Key::ArrowDown);
+    let selected = h.state().selected;
+    key(&mut h, Key::Enter);
+    for (arrow, expected) in [
+        (Key::ArrowLeft, ROOT),
+        (Key::ArrowRight, selected),
+        (Key::ArrowUp, ROOT),
+    ] {
+        h.key_press_modifiers(Modifiers::ALT, arrow);
+        settle(&mut h);
+        assert_eq!(h.state().data.as_ref().unwrap().index.scope, expected);
+    }
+    fs::write(dir.path().join("another.txt"), b"new").unwrap();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::R);
+    settle(&mut h);
+    assert_eq!(h.state().data.as_ref().unwrap().index.tree[ROOT].files(), 5);
+}
+
+#[test]
 fn preferences_help_details_and_reflow() {
     let (_dir, mut h) = fixture();
-    click(&mut h, "Preferences");
+    click(&mut h, SETTINGS);
     click(&mut h, "Light");
     click(&mut h, "Compact");
     click(&mut h, "Binary (GiB)");
@@ -389,7 +541,7 @@ fn resizing_panes_and_switching_to_extensions() {
 #[test]
 fn invalid_exclusions_stay_visible_and_edits_apply_on_rescan() {
     let (_dir, mut h) = fixture();
-    click(&mut h, "Preferences");
+    click(&mut h, SETTINGS);
     let Some(Dialog::Preferences(prefs, _)) = &mut h.state_mut().dialog else {
         panic!()
     };
@@ -624,8 +776,8 @@ fn drive_selection_empty_folder_and_keyboard_minimum_filter() {
     assert_eq!(h.state().data.as_ref().unwrap().list.rows.len(), 1);
     key(&mut h, Key::Escape);
     assert_eq!(h.state().data.as_ref().unwrap().list.rows.len(), 2);
-    click(&mut h, "Scan a drive");
-    click(&mut h, "Return to drives");
+    click(&mut h, SCAN_VOLUME);
+    click(&mut h, SHOW_VOLUMES);
     assert!(h.state().data.is_none());
 }
 
@@ -695,15 +847,19 @@ fn changed_contents_are_rejected_after_confirmation() {
     assert!(h.state().dialog.is_none());
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn partial_deletion_refreshes_and_reports_the_stop() {
+    #[cfg(windows)]
     use std::os::windows::fs::OpenOptionsExt;
     let (_dir, mut h) = fixture();
     review_permanent(&mut h, "Films, folder");
     let tree = &h.state().data.as_ref().unwrap().index.tree;
     let id = tree.find(&tree.root().join("Films")).unwrap();
     let last = tree[id].children().next_back().unwrap();
+    #[cfg(target_os = "macos")]
+    let _locked = LockedTestFile::new(tree.path(last));
+    #[cfg(windows)]
     let _busy = fs::OpenOptions::new()
         .read(true)
         .share_mode(1)
@@ -715,4 +871,33 @@ fn partial_deletion_refreshes_and_reports_the_stop() {
     };
     assert!(message.contains("1 of 3 items"), "{message}");
     assert_eq!(h.state().data.as_ref().unwrap().index.tree[ROOT].files(), 3);
+}
+
+// An open descriptor alone does not block unlink on macOS. Use Finder's
+// Locked flag on the last disposable file, restoring it even on a panic.
+#[cfg(target_os = "macos")]
+struct LockedTestFile(PathBuf);
+
+#[cfg(target_os = "macos")]
+impl LockedTestFile {
+    fn new(path: PathBuf) -> Self {
+        let file = Self(path);
+        assert!(file.set("uchg"));
+        file
+    }
+
+    fn set(&self, flag: &str) -> bool {
+        std::process::Command::new("/usr/bin/chflags")
+            .arg(flag)
+            .arg(&self.0)
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for LockedTestFile {
+    fn drop(&mut self) {
+        let _ = self.set("nouchg");
+    }
 }

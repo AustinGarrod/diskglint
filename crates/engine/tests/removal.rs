@@ -135,3 +135,59 @@ fn a_busy_file_stops_deletion_and_reports_partial_completion() -> io::Result<()>
     assert!(files[1].is_file() && files[2].is_file());
     Ok(())
 }
+
+/// Supports filesystems without hard links, where macOS can create AppleDouble
+/// files. Only operate inside a new temporary directory on the chosen volume.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "set DISKGLINT_TEST_VOLUME to a disposable writable mount point"]
+fn verify_disposable_volume() -> io::Result<()> {
+    use diskglint_engine::{Index, Metric, Query, verify_removal};
+    use std::os::unix::fs::MetadataExt;
+
+    let mount = std::env::var_os("DISKGLINT_TEST_VOLUME").expect("test mount point");
+    let temp = tempfile::tempdir_in(mount)?;
+    let sample = temp.path();
+    fs::create_dir_all(sample.join("discard/décor"))?;
+    fs::write(sample.join("discard/décor/café 🪴.txt"), b"first")?;
+    fs::write(
+        sample.join("discard/décor/re\u{301}sume\u{301}.txt"),
+        b"decomposed",
+    )?;
+    fs::write(sample.join("discard/another"), vec![1u8; 8193])?;
+    fs::write(sample.join("keep"), b"unchanged")?;
+
+    let p = Progress::default();
+    let tree = scan(sample, &Options::default(), &p)?;
+    assert_eq!(tree.omissions().total(), 0);
+    let mut allocation = 0;
+    for id in tree.ids().skip(1) {
+        let meta = fs::symlink_metadata(tree.verify(id, true)?)?;
+        if meta.is_file() {
+            assert_eq!(tree[id].size(Metric::Logical), meta.len());
+            assert_eq!(tree[id].size(Metric::Allocated), meta.blocks() * 512);
+            allocation += meta.blocks() * 512;
+        }
+    }
+    assert_eq!(tree[ROOT].size(Metric::Allocated), allocation);
+    let index = Index::new(tree.into(), ROOT, Metric::Logical);
+    for (text, length) in [("CAFE\u{301}", 5), ("résumé", 10)] {
+        let list = index.list(Query {
+            text: text.into(),
+            ..Default::default()
+        });
+        assert!(list.rows.iter().any(|&id| index.size(id) == length));
+    }
+    let tree = &index.tree;
+    let discard = locate(tree, "discard");
+    verify_removal(tree, discard, &p)?;
+    fs::write(sample.join("discard/addition"), b"second")?;
+    assert!(delete_permanently(tree, discard, &p).is_err());
+    assert_eq!(fs::read(sample.join("discard/addition"))?, b"second");
+    let tree = scan(sample, &Options::default(), &p)?;
+    delete_permanently(&tree, locate(&tree, "discard"), &p)?;
+    assert_eq!(p.stage().completed, p.stage().total);
+    assert!(!sample.join("discard").try_exists()?);
+    assert_eq!(fs::read(sample.join("keep"))?, b"unchanged");
+    Ok(())
+}

@@ -1598,6 +1598,7 @@ DEALINGS IN THE SOFTWARE.
 ------------------------------------------------------------------------
 MIT License (MIT)
 
+unicode-normalization 0.1.26    https://crates.io/crates/unicode-normalization/0.1.26
 unicode-properties 0.1.5    https://crates.io/crates/unicode-properties/0.1.5
 unicode-segmentation 1.14.0    https://crates.io/crates/unicode-segmentation/1.14.0
 unicode-width 0.2.3    https://crates.io/crates/unicode-width/0.2.3
@@ -3866,6 +3867,18 @@ SOFTWARE.
 ------------------------------------------------------------------------
 MIT License (MIT)
 
+tinyvec 1.13.3    https://crates.io/crates/tinyvec/1.13.3
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------
+MIT License (MIT)
+
 tracing-core 0.1.37    https://crates.io/crates/tracing-core/0.1.37
 
 The MIT License (MIT)
@@ -4742,6 +4755,7 @@ DEALINGS IN THE FONT SOFTWARE.
 Unicode License v3 (Unicode-3.0)
 
 unicode-ident 1.0.27    https://crates.io/crates/unicode-ident/1.0.27
+unicode-normalization 0.1.26    https://crates.io/crates/unicode-normalization/0.1.26
 
 UNICODE LICENSE V3
 
@@ -4914,7 +4928,7 @@ the following restrictions:
 
 Supplementary notices
 =====================
-Cargo.lock SHA-256 c1968ea716e2b8a2dbca555deae2b71fba185117ae79ef6b21243bab5bf7de45
+Cargo.lock SHA-256 c86311dbd78cceb0d29df97e3cb0ffa1b10ad8b973f8f7bfb119a220d9534bcf
 
 ------------------------------------------------------------------------
 AccessKit-Chromium.txt

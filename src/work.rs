@@ -63,6 +63,7 @@ pub enum Event {
     Preferences(io::Result<Preferences>, time::UtcOffset),
     Volumes(Vec<Volume>),
     Picked(Option<PathBuf>),
+    SavePanelClosed,
     Finished(Arc<Progress>, Result<Option<Ready>, String>),
     View(u64, Arc<Data>),
     Message(String),
@@ -205,12 +206,21 @@ impl Workers {
         });
     }
     pub fn select_folder(&self) {
-        self.background(|| {
-            Event::Picked(
-                rfd::FileDialog::new()
-                    .set_title("Choose a folder or drive to scan")
-                    .pick_folder(),
-            )
+        // On macOS, construct the sheet on the AppKit thread. Only its
+        // completion is awaited by the worker. Other platforms use a
+        // blocking native panel on the worker as before.
+        #[cfg(target_os = "macos")]
+        let sheet = rfd::AsyncFileDialog::new()
+            .set_title("Choose a folder or volume to scan")
+            .pick_folder();
+        self.background(move || {
+            #[cfg(target_os = "macos")]
+            let path = pollster::block_on(sheet).map(|f| f.path().to_owned());
+            #[cfg(not(target_os = "macos"))]
+            let path = rfd::FileDialog::new()
+                .set_title("Choose a folder or drive to scan")
+                .pick_folder();
+            Event::Picked(path)
         });
     }
     pub fn reveal(&self, tree: Arc<Tree>, id: Id) {
@@ -225,13 +235,24 @@ impl Workers {
         });
     }
     pub fn export(&self, index: Arc<Index>) {
+        let emit = self.notify.clone();
+        #[cfg(target_os = "macos")]
+        let panel = rfd::AsyncFileDialog::new();
+        #[cfg(not(target_os = "macos"))]
+        let panel = rfd::FileDialog::new();
+        let panel = panel
+            .set_title("Export all items in this folder")
+            .set_file_name("Diskglint.csv")
+            .add_filter("CSV report", &["csv"]);
+        #[cfg(target_os = "macos")]
+        let sheet = panel.save_file();
         self.background(move || {
-            let Some(path) = rfd::FileDialog::new()
-                .set_title("Export all items in this folder")
-                .set_file_name("Diskglint.csv")
-                .add_filter("CSV report", &["csv"])
-                .save_file()
-            else {
+            #[cfg(target_os = "macos")]
+            let path = pollster::block_on(sheet).map(|f| f.path().to_owned());
+            #[cfg(not(target_os = "macos"))]
+            let path = panel.save_file();
+            emit.send(Event::SavePanelClosed);
+            let Some(path) = path else {
                 return Event::Idle;
             };
             match crate::report::save(&index.tree, index.scope, &path, true) {

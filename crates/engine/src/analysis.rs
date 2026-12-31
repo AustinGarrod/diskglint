@@ -1,8 +1,9 @@
 //! Derived views share the same stable IDs. Construct these on a worker,
 //! then pass the finished result to the renderer by reference.
-use crate::{Id, Metric, Phase, Progress, ROOT, Tree};
+use crate::{Id, Metric, Phase, Progress, ROOT, Tree, platform::matching_text};
 use rayon::prelude::*;
 use std::{
+    borrow::Cow,
     cmp::Ordering,
     collections::{HashMap, HashSet},
     io,
@@ -188,7 +189,19 @@ fn compare_names(tree: &Tree, a: Id, b: Id) -> Ordering {
         .then_with(|| a.cmp(b))
 }
 
-fn extension(name: &std::ffi::OsStr) -> std::borrow::Cow<'_, str> {
+fn search_key(name: &str) -> Cow<'_, str> {
+    // Avoid allocating a temporary lowercase string for each simple name
+    // on every keystroke. Keep Unicode's full lowercase mapping otherwise.
+    if name
+        .bytes()
+        .all(|b| b.is_ascii() && !b.is_ascii_uppercase())
+    {
+        return name.into();
+    }
+    matching_text(name).to_lowercase().into()
+}
+
+fn extension(name: &std::ffi::OsStr) -> Cow<'_, str> {
     // Each name in the arena is already a single path component. In the
     // common case only the extension needs to be decoded.
     let bytes = name.as_encoded_bytes();
@@ -279,7 +292,7 @@ impl Index {
                 let slot = if let Some(&slot) = by_ext.get(raw.as_ref()) {
                     slot
                 } else {
-                    let ext = raw.to_lowercase();
+                    let ext = search_key(&raw).into_owned();
                     let slot = *by_ext.entry(ext.clone()).or_insert_with(|| {
                         let slot = types.len() as u32;
                         types.push(FileType {
@@ -401,7 +414,7 @@ impl Index {
                 }
             }
         } else {
-            let text = query.text.trim().to_lowercase();
+            let text = search_key(query.text.trim());
             if query.filtered() {
                 highlights.resize(self.tree.len(), false);
                 type_matches.resize(self.types.len(), false);
@@ -422,7 +435,7 @@ impl Index {
                 {
                     continue;
                 }
-                if !text.is_empty() && !self.tree.name(id).to_lowercase().contains(&text) {
+                if !text.is_empty() && !search_key(&self.tree.name(id)).contains(text.as_ref()) {
                     continue;
                 }
                 rows.push(id);

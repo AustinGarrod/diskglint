@@ -29,6 +29,14 @@ struct Rules {
     paths: GlobSet,
 }
 
+fn matches_rule(rules: &GlobSet, path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Some(text) = path.to_str() {
+        return rules.is_match(platform::matching_text(text).as_ref());
+    }
+    rules.is_match(path)
+}
+
 impl Options {
     pub fn validate(&self) -> io::Result<()> {
         self.rules().map(drop)
@@ -42,6 +50,7 @@ impl Options {
             if pattern.is_empty() {
                 continue;
             }
+            let pattern = platform::matching_text(&pattern);
             let glob = GlobBuilder::new(pattern.trim_start_matches('/'))
                 .case_insensitive(cfg!(windows))
                 .literal_separator(true)
@@ -115,7 +124,11 @@ fn read(path: &Path, base: &Path, options: &Options, progress: &Progress) -> io:
     progress.start_read();
     let (root, device) = platform::inspect(path)?;
     if root.kind != Kind::Dir {
-        return Err(io::Error::other("Choose a folder or drive to scan."));
+        return Err(io::Error::other(if cfg!(target_os = "macos") {
+            "Choose a folder or volume to scan."
+        } else {
+            "Choose a folder or drive to scan."
+        }));
     }
     let rules = options.rules()?;
     let mut tree = Tree::new(path, device, &options.patterns);
@@ -191,10 +204,10 @@ impl State<'_> {
                 Err((name, e)) => record(name, e),
                 Ok(item) => {
                     let excluded = (!self.rules.names.is_empty()
-                        && self.rules.names.is_match(&item.name))
+                        && matches_rule(&self.rules.names, Path::new(&item.name)))
                         || (!self.rules.paths.is_empty() && {
                             relative.push(&item.name);
-                            let matches = self.rules.paths.is_match(&relative);
+                            let matches = matches_rule(&self.rules.paths, &relative);
                             relative.pop();
                             matches
                         });
