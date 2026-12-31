@@ -180,7 +180,7 @@ fn read(path: &Path, base: &Path, options: &Options, progress: &Progress) -> io:
         base,
         progress,
     };
-    pool.scope(|scope| state.visit(scope, ROOT));
+    pool.scope(|scope| state.visit(scope, ROOT, root.key, path.to_owned()));
     if let Some(e) = state.error.into_inner().unwrap() {
         return Err(e);
     }
@@ -198,14 +198,10 @@ struct State<'a> {
 }
 
 impl State<'_> {
-    fn visit<'s>(&'s self, scope: &Scope<'s>, id: Id) {
+    fn visit<'s>(&'s self, scope: &Scope<'s>, id: Id, key: [u8; 16], path: PathBuf) {
         if self.progress.cancelled() {
             return;
         }
-        let (path, key) = {
-            let tree = self.tree.lock().unwrap();
-            (tree.path(id), tree[id].key)
-        };
         self.progress.dirs.fetch_add(1, Relaxed);
         if let Ok(mut current) = self.progress.location.try_lock() {
             current.clone_from(&path);
@@ -213,7 +209,12 @@ impl State<'_> {
         let mut entries: Vec<Entry> = Vec::new();
         let mut omitted = Omissions::default();
         let mut issues = Vec::new();
-        let mut relative = path.strip_prefix(self.base).unwrap_or(&path).to_owned();
+        let mut relative = if self.rules.paths.is_empty() {
+            PathBuf::new()
+        } else {
+            path.strip_prefix(self.base).unwrap_or(&path).to_owned()
+        };
+        let (mut file_count, mut logical) = (0u64, 0u64);
         let mut record = |name: Option<OsString>, err: io::Error| {
             omitted.errors += 1;
             if issues.len() < PROBLEM_LIMIT {
@@ -245,8 +246,14 @@ impl State<'_> {
                         omitted.links += 1;
                     } else {
                         if item.kind == Kind::File {
-                            self.progress.bytes.fetch_add(item.logical, Relaxed);
-                            self.progress.files.fetch_add(1, Relaxed);
+                            file_count += 1;
+                            logical = logical.saturating_add(item.logical);
+                            if file_count == 128 {
+                                self.progress.bytes.fetch_add(logical, Relaxed);
+                                self.progress.files.fetch_add(file_count, Relaxed);
+                                file_count = 0;
+                                logical = 0;
+                            }
                         }
                         entries.push(item);
                     }
@@ -254,6 +261,10 @@ impl State<'_> {
             }
             true
         });
+        if file_count > 0 {
+            self.progress.bytes.fetch_add(logical, Relaxed);
+            self.progress.files.fetch_add(file_count, Relaxed);
+        }
         let stamp = result.as_ref().ok().copied();
         if let Err(err) = result {
             if id == ROOT {
@@ -279,7 +290,9 @@ impl State<'_> {
             let count = entries.len() as u32;
             for entry in entries {
                 match tree.push(Node::from_entry(id, &entry), &entry.name) {
-                    Ok(child) if entry.kind == Kind::Dir => jobs.push(child),
+                    Ok(child) if entry.kind == Kind::Dir => {
+                        jobs.push((child, entry.key, entry.name))
+                    }
                     Ok(_) => {}
                     Err(e) => {
                         self.fail(e);
@@ -294,8 +307,14 @@ impl State<'_> {
             folder.first = first;
             folder.count = count;
         }
-        for child in jobs {
-            scope.spawn(move |s| self.visit(s, child));
+        // All jobs for a folder share the same parent path. Reconstructing
+        // long paths under the publication lock serialized deep scans.
+        if !jobs.is_empty() {
+            let path = std::sync::Arc::new(path);
+            for (child, key, name) in jobs {
+                let path = path.clone();
+                scope.spawn(move |s| self.visit(s, child, key, path.join(name)));
+            }
         }
     }
 
