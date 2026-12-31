@@ -4914,7 +4914,7 @@ the following restrictions:
 
 Supplementary notices
 =====================
-Cargo.lock SHA-256 e63cbbb633b65e64de0758ad40af69b95643d627a5158cfce08582dcd4e99538
+Cargo.lock SHA-256 c1968ea716e2b8a2dbca555deae2b71fba185117ae79ef6b21243bab5bf7de45
 
 ------------------------------------------------------------------------
 AccessKit-Chromium.txt

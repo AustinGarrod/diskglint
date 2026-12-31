@@ -1,11 +1,11 @@
 # Windows validation and performance
 
-These are local observations for Diskglint 1.0.0, recorded on December 31,
-2026. The host ran Windows 11 Pro x64 build 26100 on an AMD Ryzen 5 7600X
+These local checks cover Diskglint 1.0.0 and 1.1.0 on December 31, 2026.
+The host ran Windows 11 Pro x64 build 26100 on an AMD Ryzen 5 7600X
 (12 logical processors), 32 GB RAM and NTFS. The compiler was Rust 1.101.0
 MSVC. No hosted build or test runner was used.
 
-## Engine measurements
+## Engine measurements for 1.0.0
 
 The generated fixture contained **1,000,000 files in 4,000 folders**.
 Each folder held 250 names with a mix of extensions. File lengths varied
@@ -139,10 +139,10 @@ Linking on macOS, live display, Finder, permissions, Trash, packaging and
 Gatekeeper behavior still need a Mac. Screen reader acceptance, mapped drives,
 network latency and non-NTFS provider coverage also remain open.
 
-## Interface update on main
+## Interface update for 1.1.0
 
-The source branch includes a desktop revision after 1.0.0. On the same
-Windows host, all 32 routine tests passed. The new checks cover both map
+At the first desktop revision after 1.0.0, all 32 routine tests passed
+on the same Windows host. The new checks cover both map
 choices, selection, the folder copy control and label contrast across the
 map palette. The shell action itself still needs native Mac verification.
 Formatting, Clippy with warnings denied, Rust documentation and locked
@@ -158,15 +158,14 @@ bytes, one shared allocation and exit code 3 after adding a junction.
 The Mac instructions and packager passed a Bash syntax check. Native
 macOS testing remains open.
 
-## Scan progress and removal on main
+## Scan progress and removal for 1.1.0
 
-The following checks cover the source update after the desktop revision.
-They do not describe the 1.0.0 downloads.
+These checks cover the changes that followed the desktop revision.
 
 ### Timing the first view
 
-On the same Windows host, compare `7c6ad91` and `49a0a6c` with the optimized
-static MSVC build. Each row is the median of five separate `measure`
+The comparison used optimized static MSVC builds of `7c6ad91` and
+`49a0a6c` on the same Windows host. Each row is the median of five `measure`
 processes, interleaved by build with the filesystem cache enabled. The
 worker counts match the two automatic settings on this 12-thread CPU.
 The final column is the median of the paired scan and initial view times
@@ -215,6 +214,28 @@ after opening the confirmation, and a locked file after partial deletion.
 The parent refreshed after both successful and partial removal. The Apple
 targets were type-checked from Windows. Native APFS behavior is covered
 in the [Mac verification instructions](macos-handoff.md).
+
+## Windows 1.1.0 release
+
+The Windows x64 packages use the same application and engine code as
+[`6980adb`](https://github.com/AustinGarrod/diskglint/commit/6980adb17024edde97a64907a223ee20101d877d).
+The versioned build passed formatting, Clippy and Rust documentation with
+warnings denied, all 46 routine tests and the two Apple target checks from
+Windows. The separate Recycle Bin test used a disposable folder. The
+[scan examples](guide.md#your-first-scan) were rendered in both themes
+with synthetic progress data. Native macOS testing remains open.
+
+The local audit reported no known vulnerabilities. The three unmaintained
+packages listed [above](#tooling-and-platform-status) remained outside the
+Windows and Apple normal and build dependency trees.
+
+The app and setup reported 1.1.0, included icons and were unsigned. The
+MSVC import check found only Windows system dependencies. The installer
+and portable ZIP passed the Unicode scan, export and overwrite checks.
+Upgrading a test installation of 1.0.0 to 1.1.0 produced the same five
+files as a fresh install. Reinstallation and removal preserved user
+preferences. An export of the build directory matched an independent
+enumeration of 13,310 files, 4,885 folders and 4,340,227,397 logical bytes.
 
 ## Repeat the benchmark
 

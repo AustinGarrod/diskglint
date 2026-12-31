@@ -35,10 +35,10 @@ You can pass `-MakeNsis 'C:\path\to\Bin\makensis.exe'` for an extracted
 NSIS distribution. The packaging script checks version resources and the
 notices fingerprint, builds the locked MSVC release with static CRT and
 remapped build paths, stages the notices, and produces the following in
-`dist/windows-x64` for 1.0.0.
+`dist/windows-x64` for 1.1.0.
 
-- `Diskglint-1.0.0-windows-x64-setup.exe`
-- `Diskglint-1.0.0-windows-x64-portable.zip`
+- `Diskglint-1.1.0-windows-x64-setup.exe`
+- `Diskglint-1.1.0-windows-x64-portable.zip`
 - `SHA256SUMS.txt`
 
 Use a test account without an existing Diskglint installation to exercise
@@ -52,7 +52,7 @@ associated shortcut or registration already exists.
 
 Check a normal launch and the icon and metadata on the actual binary.
 Inspect the import table with the MSVC `dumpbin /dependents` tool.
-The initial build is unsigned. If signing is added, sign before archiving
+The Windows builds are unsigned. If signing is added, sign before archiving
 and generate checksums from the final downloadable bytes.
 
 ## Publish and verify
@@ -64,7 +64,7 @@ published release.
 
 ```powershell
 $repo = 'AustinGarrod/diskglint'
-$version = '1.0.0'
+$version = '1.1.0'
 $tag = "v$version"
 $dir = 'dist/windows-x64'
 $base = "Diskglint-$version-windows-x64"

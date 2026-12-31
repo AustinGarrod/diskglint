@@ -758,7 +758,7 @@ dependencies = [
 
 [[package]]
 name = "diskglint"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "directories",
  "diskglint-engine",
@@ -778,7 +778,7 @@ dependencies = [
 
 [[package]]
 name = "diskglint-engine"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "csv",
  "globset",

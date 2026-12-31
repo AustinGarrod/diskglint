@@ -2,7 +2,7 @@
 
 Diskglint uses semantic versions. Release tags are prefixed with `v`.
 
-## Unreleased
+## [1.1.0](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0) — 2026-12-31
 
 - See how many known folders have been checked, then follow the steps that
   prepare the results. Long paths keep their last components visible.

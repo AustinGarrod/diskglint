@@ -1,9 +1,9 @@
 # Native macOS verification
 
 Start from the latest `main` in [AustinGarrod/diskglint](https://github.com/AustinGarrod/diskglint).
-The current Windows downloads are version 1.0.0. Scan progress, the revised
-desktop UI and permanent deletion are on the source branch. The first native Mac run is
-tracked in [issue #1](https://github.com/AustinGarrod/diskglint/issues/1).
+The Windows release is [1.1.0](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0).
+It includes scan progress, the revised desktop UI and permanent deletion.
+The first native Mac run is tracked in [issue #1](https://github.com/AustinGarrod/diskglint/issues/1).
 The [accessibility checks](https://github.com/AustinGarrod/diskglint/issues/2)
 are separate. Record the hardware, operating system and commit for each run.
 

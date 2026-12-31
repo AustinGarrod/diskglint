@@ -4,12 +4,8 @@
 
 ## Install and verify
 
-This guide describes the current source. The published Windows 1.0.0
-build predates the measured progress bar, updated status line and
-permanent deletion command.
-
 Get the Windows x64 [installer or portable ZIP](https://github.com/AustinGarrod/diskglint/releases/latest)
-and `SHA256SUMS.txt` from the same release. Version 1.0 was tested on
+and `SHA256SUMS.txt` from the same release. Version 1.1.0 was tested on
 Windows 11 x64. The binaries are unsigned. Windows may warn about an
 unknown publisher. Follow your device’s security policy.
 
@@ -17,7 +13,7 @@ In PowerShell, run this from the download directory. Change the filename
 to the ZIP if you chose that package.
 
 ```powershell
-$file = 'Diskglint-1.0.0-windows-x64-setup.exe'
+$file = 'Diskglint-1.1.0-windows-x64-setup.exe'
 $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
 if ((Get-Content -LiteralPath .\SHA256SUMS.txt) -cnotcontains "$sum  $file") {
     throw 'Checksum mismatch. Do not run this download.'
@@ -36,8 +32,7 @@ file has no independent signature.
 
 ## Your first scan
 
-Choose **Scan** beside a drive or **Choose folder…** for a smaller location.
-On the current source branch you can click anywhere on a drive row.
+Click a drive row or select **Choose folder…** for a smaller location.
 You can also drop a folder on the window or pass a directory as the first
 argument to the executable. The arrow next to **Scan folder** lists drives
 and has a **Return to drives** command.
@@ -52,9 +47,15 @@ Long paths keep the last folders visible. Hover to read the full path.
 When several workers are reading, Diskglint shows the longest active read
 and the recent rate across all workers. After two seconds without a
 counter change it shows how long the counters have been quiet and how
-many folder reads are still pending. A slow
-filesystem call can still be in progress. Moving files during a scan
+many folder reads are still pending. A slow filesystem call can still
+be in progress. Moving files during a scan
 can change what the scanner sees. Rescan after the move for fresh totals.
+
+| [Active scan](images/scanning.png) | [Waiting for folder reads](images/waiting.png) |
+| --- | --- |
+| ![The path ends in Take 04 and the scan shows a recent processing rate](images/scanning.png) | ![Twelve folder reads are pending with no change for 8.9 seconds](images/waiting.png) |
+
+These two examples use simulated counts. Click either image to enlarge it.
 
 **Cancel** or **Esc** returns to the previous snapshot. Pending operating
 system calls may finish in the background. A cancelled result cannot
@@ -62,8 +63,8 @@ replace a later scan.
 
 The bottom bar keeps the last scan time beside the totals, including minutes
 and hours for longer scans. At bottom left, click **Scan details** or the
-skipped count. **Scan details**
-shows the root path, totals, extra hard links, estimated allocations,
+skipped count. **Scan details** shows the root path, totals, extra hard
+links, estimated allocations,
 exclusion patterns and a sample of any read errors. An unreadable root
 produces an error and leaves any existing scan available.
 
@@ -81,13 +82,12 @@ produces an error and leaves any existing scan available.
   double-click on a file directly in the current folder reveals it in the
   file manager. Scroll up on a tile to zoom in and down to go up.
   Use the breadcrumbs, Back, Forward or Up to change scope.
-  On `main`, the copy icon at the end of the path copies the current folder.
+  The copy icon at the end of the path copies the current folder path.
   The action above the map reveals the selected item in Explorer or Finder.
 - **File types** groups extensions without regard to case. Click a type
   to filter, then click again to remove it. Sorting this pane leaves the
-  map in place. Choose **By type** above the map. In 1.0.0, click **By folder**
-  to switch to **By type**. This view comes up automatically if the largest
-  item is too small to draw.
+  map in place. Choose **By type** above the map to group tiles by extension.
+  This view comes up automatically if the largest item is too small to draw.
 - **Search** matches part of a file or folder name, ignoring case. Add
   a minimum size with the funnel. Active filters produce a flat list
   and dim unrelated tiles. The map and percentages retain their full
