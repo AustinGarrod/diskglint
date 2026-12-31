@@ -11,10 +11,10 @@ with the committed lockfile. Release preparation and testing run locally.
 - Windows x64 uses the MSVC toolchain. Install Visual Studio 2022 Build Tools
   with **Desktop development with C++** and a Windows SDK. Resource compilation
   needs the SDK. Use PowerShell 7.2 or newer for the scripts.
-- On a Mac use Xcode Command Line Tools and the appropriate native Rust target.
-  Mac support is awaiting native verification. The development bundle targets
-  macOS 13 or newer. Follow the [Mac verification checklist](macos-handoff.md)
-  for the local build, archive checks and a disposable sample.
+- On macOS use Xcode Command Line Tools and the matching native Rust target.
+  The local bundle targets macOS 13 or newer. See the [M1 Pro results](validation.md#native-macos)
+  and the [Mac checklist](macos-handoff.md) for packaging, tests on disposable
+  data and checks that still require hardware.
 - Node and npm are only needed to regenerate artwork. NSIS is only needed to
   package the Windows installer.
 
@@ -38,7 +38,7 @@ no hosted checks. Include local results in a pull request.
 cargo fmt --all -- --check
 cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo test --workspace --locked
-cargo doc --workspace --no-deps --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 ```
 
 For type checking without a Mac,
@@ -59,7 +59,24 @@ only disposable fixtures. Desktop interaction tests use egui_kittest and
 the application’s real worker and event paths. They do not read or write the
 regular preferences file.
 
+On macOS use a local APFS temporary directory for the routine tests.
+They exercise sparse files, resource forks, hard links, many batches of
+Unicode names and a permission denial. One test sets the Locked flag with
+`chflags` on a temporary file and clears it when the test ends. Desktop
+tests use the real worker and event paths without changing desktop settings.
+
 ### Opt-in exercises
+
+- **Mac volume** — Set `DISKGLINT_TEST_VOLUME` to a writable disposable mount
+  point and run the command below. It creates a fresh temporary folder,
+  compares sizes to filesystem metadata, checks that new content blocks
+  permanent removal, then rescans and removes the reviewed test subtree.
+  An untouched sibling must survive. It works on volumes without hard links.
+
+  ```sh
+  DISKGLINT_TEST_VOLUME="/Volumes/Diskglint Test" cargo test --locked \
+    -p diskglint-engine --test removal verify_disposable_volume -- --ignored
+  ```
 
 - **Real shell move on Windows** — Running
   `cargo test -p diskglint --locked --bin diskglint recycle_disposable_folder -- --ignored`
@@ -74,6 +91,18 @@ regular preferences file.
   The drive chooser uses synthetic capacities and labels. Review the frames.
   `-PublishScreenshots` copies four images into `docs/images` locally.
   Check the paths and titles before committing.
+- **Mac rendering** — With `work` and `sample` set as in the
+  [small APFS example](macos-handoff.md#reproduce-a-scan), run
+  the following from the repository root. The desktop test checks
+  1× and 2× dimensions and writes the offscreen content of each window.
+  The progress examples use synthetic counters. Leave `DISKGLINT_DETAILS`
+  unset for this sample. The extra interaction captures depend on the
+  full Studio dataset, including its file types and counts.
+
+  ```sh
+  DISKGLINT_SAMPLE="$sample" DISKGLINT_IMAGES="$work/images" \
+    cargo test --locked -p diskglint --bin diskglint render_ -- --ignored
+  ```
 - **Large scan** — The [benchmark instructions](validation.md#repeat-the-benchmark)
   reproduce the disk fixture and ignored interaction stress test.
 - **Live progress** — Run `cargo run --locked --release -p diskglint-engine --example trace_scan -- <folder>`

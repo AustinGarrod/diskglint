@@ -3,7 +3,9 @@
 Start from the latest `main` in [AustinGarrod/diskglint](https://github.com/AustinGarrod/diskglint).
 The Windows release is [1.1.0](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0).
 It includes scan progress, the revised desktop UI and permanent deletion.
-The first native Mac run is tracked in [issue #1](https://github.com/AustinGarrod/diskglint/issues/1).
+The first [native results](validation.md#native-macos) cover an M1 Pro and
+translated x86_64 code. Use [issue #1](https://github.com/AustinGarrod/diskglint/issues/1)
+to track the remaining hardware checks.
 The [accessibility checks](https://github.com/AustinGarrod/diskglint/issues/2)
 are separate. Record the hardware, operating system and commit for each run.
 
@@ -29,6 +31,7 @@ cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo test --workspace --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 ./scripts/package-macos.sh
+./scripts/verify-macos.sh
 ```
 
 Start with the host architecture. Note whether the shell runs through Rosetta.
@@ -37,11 +40,18 @@ For a universal build, add both Rust targets and run the packager again.
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 ./scripts/package-macos.sh universal
+./scripts/verify-macos.sh universal
 ```
+
+With Rosetta installed, run `cargo test --workspace --locked --target x86_64-apple-darwin`
+and `./scripts/verify-macos.sh universal x86_64` on Apple Silicon. Repeat
+the host checks on an Intel Mac for a native Intel result.
 
 ## Verify the archive someone would open
 
-Use a fresh directory. Check the extracted bundle as well as the build product.
+The [verifier](../scripts/verify-macos.sh) checks an extracted copy and
+removes its own temporary files. For live testing, keep a separate copy
+open in Finder.
 These commands select the native ZIP. For the second pass, set `arch=universal`
 and repeat with a new temporary directory.
 
@@ -55,13 +65,15 @@ ditto -x -k "dist/macos/$zip" "$work"
 app="$work/Diskglint.app"
 exe="$app/Contents/MacOS/Diskglint"
 plutil -lint "$app/Contents/Info.plist"
-codesign --verify --strict --verbose=2 "$app"
+codesign --verify --all-architectures --strict --verbose=2 "$app"
 codesign -dv --verbose=4 "$app"
 lipo -archs "$exe"
 ```
 
 Check the icon, version, resources and third-party notices. For a universal
-binary, verify both slices with `lipo -verify_arch arm64 x86_64 "$exe"`.
+binary, use `lipo "$exe" -verify_arch arm64` and
+`lipo "$exe" -verify_arch x86_64` separately. Some toolchains interpret a
+second architecture as a second input file.
 The script signs ad hoc for local testing. Developer ID signing, notarization
 and public distribution are separate decisions. Keep the ZIP local.
 
@@ -85,7 +97,7 @@ ln -s ../Photos "$sample/Films/Shortcut"
 result=0
 "$exe" --export "$sample" "$work/with-link.csv" || result=$?
 test "$result" = 3
-open -n "$app"
+open -R "$app"
 ```
 
 Before Finder adds metadata the first scan has five file names, two folders
@@ -120,7 +132,12 @@ symbolic link. Check the omission and total. Compare the results with the
   Check the refreshed parent and recheck the untouched sibling. Command+Backspace
   must still open the Trash confirmation.
 - Test permission denials, external volumes and mount boundaries where
-  available. Avoid granting broad disk access just to clear a warning.
+  available. The [disposable volume test](development.md#opt-in-exercises)
+  also works on writable disk images. Mount one inside a fresh test
+  parent and check that the parent scan skips the mount. Run a second
+  scan of a disposable folder on the volume itself. Eject the image before
+  removing its mount directory. Record whether the volume was virtual or
+  a physical device. Avoid granting broad disk access just to clear a warning.
   Report anything unavailable, including untested hardware, as outstanding.
 - Close test windows and processes. Preserve existing files, user preferences
   and unrelated Trash contents. Keep private paths, host details and local

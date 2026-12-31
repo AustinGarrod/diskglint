@@ -49,12 +49,13 @@ indexing service or sign-in.
 4. Use **Largest files** to compare files across subfolders. Choose an
    extension or press **Ctrl+F** to narrow the results. **Esc** clears filters.
 
-**macOS** — Apple Silicon and Intel source targets and a
-[local bundle script](docs/releasing.md#macos-development-builds) are included.
-Both targets have been type-checked from Windows. The [Mac checklist](docs/macos-handoff.md)
-includes a reproducible test folder and local packaging commands. Native build, launch,
-Finder and Trash verification are [tracked here](https://github.com/AustinGarrod/diskglint/issues/1).
-There is no Mac binary in this release.
+**macOS 13+ · local development** — [Build and verify a local app](docs/releasing.md#macos-development-builds)
+on a Mac. Open a folder with **⌘O**, search with **⌘F** and use
+**Show in Finder** to locate a selection. See the [Mac interface](docs/images/macos.png)
+and [M1 Pro verification record](docs/validation.md#native-macos).
+The x86_64 suite and the universal app’s Intel command-line code ran under
+Rosetta. Native Intel and physical removable-drive checks remain open.
+The 1.1.0 downloads above are for Windows only.
 
 ## Explore space from different angles
 

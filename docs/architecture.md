@@ -57,11 +57,17 @@ See the [design research](design.md) for product influences.
    information class on the first request can fall back to directory
    enumeration and individual metadata handles. Actual directory timestamps
    are read from open handles because the parent index can be stale.
-4. [Unix and macOS](../crates/engine/src/platform/unix.rs) use directory
-   entries, device and inode metadata, and reported block counts in
-   512-byte units. Different devices and non-regular entries are skipped.
-   Windows obtains drive labels and capacities through Win32. The Mac
-   volume adapter uses sysinfo.
+4. [Unix](../crates/engine/src/platform/unix.rs) uses device and inode
+   identities and 512-byte block counts. The [macOS adapter](../crates/engine/src/platform/unix/macos.rs)
+   opens each directory without following the last component, verifies
+   the descriptor and reads APFS entries with `getattrlistbulk` into a
+   reusable 64 KiB buffer per worker. It checks record bounds, attribute
+   masks and names, skips mounts and looks up firmlinks individually.
+   A rejected first batch or another filesystem uses descriptor-relative
+   enumeration and `statat`. On FAT and exFAT, `getattrlistat` recovers the
+   exact spelling of non-ASCII names and checks the enumerated inode.
+   The Mac volume list uses sysinfo and collapses the startup Data mount
+   into the root volume. Windows uses Win32 for labels and capacities.
 5. Record omissions by parent and sample up to 512 read errors. The
    [accounting pass](../crates/engine/src/scan.rs) maps each nonzero
    file identity to its lexically earliest path. The temporary table holds
@@ -92,9 +98,14 @@ retains only a small summary of the previous root for comparisons.
 
 ## Responsive views
 
-[Workers](../src/work.rs) run scans, file pickers, exports, shell actions,
-volume discovery and preference I/O off the UI thread. A channel delivers
-events and requests a repaint. [Progress](../crates/engine/src/progress.rs)
+[Workers](../src/work.rs) run scans, exports, shell actions, volume discovery
+and preference I/O off the UI thread. On macOS the main thread presents
+AppKit Open and Save sheets and a worker awaits their completion. Other
+platforms use a blocking picker on a worker. The [Mac menu bar](../src/app/macos.rs)
+queues commands for the next input pass. While a native sheet is open,
+AppKit routes Edit commands to its first responder.
+
+A channel delivers worker events and requests a repaint. [Progress](../crates/engine/src/progress.rs)
 publishes the completed visit and newly queued children together. Reading
 has a growing denominator. Each subsequent pass counts its own items.
 Relaxed counters track files and bytes. Per-worker path samples expire
@@ -109,7 +120,9 @@ revision rejects obsolete lists. [Index](../crates/engine/src/analysis.rs)
 sorts disjoint batches of whole sibling groups in parallel at the root.
 It reads extensions in arena order and reuses the sibling array for
 parent-first traversal. A zoomed folder has its own descendant IDs.
-A query produces row IDs, depths and match masks.
+A query produces row IDs, depths and match masks. On macOS, search text,
+file extensions and exclusion globs use Unicode NFC for matching. The
+arena keeps the original name bytes for paths, export and cleanup.
 Large lists get a reverse position table. Ordinary tree expansion reuses
 the size-sorted index. Sorting the type table has a separate permutation,
 so the treemap stays in place.
@@ -146,6 +159,9 @@ on that handle. Unix checks a name without following links and calls
 [unlinkat](https://pubs.opengroup.org/onlinepubs/9799919799/functions/unlink.html)
 relative to the same open directory. A name may still change between the
 Unix check and unlink. Neither path recursively deletes unlisted children.
+On macOS a reviewed folder's `._` metadata files precede their owners in
+the removal order. This lets Diskglint verify those names individually
+before the filesystem can remove matching sidecars automatically.
 An error stops the walk. If some entries were already removed, the worker
 reports the partial count and attempts to refresh the parent.
 

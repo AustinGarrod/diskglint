@@ -18,7 +18,9 @@ them into Resources.
 - [Rayon](https://github.com/rayon-rs/rayon) schedules work.
   [hashbrown](https://github.com/rust-lang/hashbrown) stores file identity
   lookups. [globset](https://github.com/BurntSushi/ripgrep/tree/master/crates/globset)
-  compiles exclusion rules.
+  compiles exclusion rules. On macOS,
+  [unicode-normalization](https://github.com/unicode-rs/unicode-normalization)
+  matches equivalent Unicode spellings.
 - [windows-rs](https://github.com/microsoft/windows-rs),
   [objc2](https://github.com/madsmtm/objc2),
   [sysinfo](https://github.com/GuillaumeGomez/sysinfo) and

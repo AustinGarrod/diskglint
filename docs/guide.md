@@ -30,12 +30,20 @@ file has no independent signature.
   Extract it before running. Close the app and remove the extracted folder
   to uninstall. Both editions use the same user preferences.
 
+Mac builds are [local development builds](releasing.md#macos-development-builds).
+The Windows release has no Mac download.
+
 ## Your first scan
 
 Click a drive row or select **Choose folder…** for a smaller location.
 You can also drop a folder on the window or pass a directory as the first
 argument to the executable. The arrow next to **Scan folder** lists drives
 and has a **Return to drives** command.
+
+On macOS choose **File → Open Folder…** or press **⌘O**. The arrow beside
+the folder button lists mounted volumes and **Return to volumes**.
+Choose a volume to scan it directly. If macOS denies access to a folder,
+review the omissions in **Scan details**. See the [Mac interface](images/macos.png).
 
 During **Reading folders**, the bar shows completed folder visits out of
 all folders discovered so far, including the root. Finding more folders
@@ -88,15 +96,17 @@ produces an error and leaves any existing scan available.
   to filter, then click again to remove it. Sorting this pane leaves the
   map in place. Choose **By type** above the map to group tiles by extension.
   This view comes up automatically if the largest item is too small to draw.
-- **Search** matches part of a file or folder name, ignoring case. Add
+- **Search** matches part of a file or folder name, ignoring case. On
+  macOS you can type **café** even if the volume stores the accent and
+  the letter as separate characters. Add
   a minimum size with the funnel. Active filters produce a flat list
   and dim unrelated tiles. The map and percentages retain their full
   folder context. Selecting a tile outside the result can clear filters
   to locate the item. Changing folders starts a fresh view.
 - **Resize** the two dividers by dragging. The expand button gives the
   map the whole workspace. The **…** menu hides or restores panes and
-  resets the layout. Preferences includes compact rows, reduced motion,
-  size units, appearance, scan workers and exclusions.
+  resets the layout. Use Preferences (**Diskglint → Settings…** on macOS)
+  to adjust row spacing, motion, units, appearance, scan workers and exclusions.
 
 ## Understand the totals
 
@@ -122,8 +132,9 @@ for a closer view of their allocations. The two totals can still differ.
 ## Rescan and review changes
 
 Right-click a folder and choose **Rescan this folder**. The equivalent
-action on a file rereads its parent. **F5** rescans the entire original
-location. Changes elsewhere only appear after those folders are scanned.
+action on a file rereads its parent. Use **F5** on Windows or **⌘R** on
+macOS to rescan the entire original location. Changes elsewhere only appear
+after those folders are scanned.
 After a refresh, open **Scan details** for the updated path and the change
 in logical size, allocation and file count across the snapshot.
 
@@ -133,7 +144,8 @@ The application does not keep a historical database.
 
 ## Exclude paths
 
-Enter one glob per line in **Preferences → Scanning**. For example,
+Enter one glob per line under **Excluded names and paths** in Preferences
+or Mac Settings. For example,
 
 ```text
 node_modules
@@ -145,7 +157,8 @@ Projects/cache
 Names without a slash match at every level. Paths containing a slash
 start at the scan root. `*` stays within one component and `**` can
 match multiple levels. Use forward slashes. Matches are case-insensitive
-on Windows. Matching a folder skips its whole subtree. Save and rescan
+on Windows. On macOS, exclusions match equivalent Unicode spellings and
+remain case-sensitive. Matching a folder skips its whole subtree. Save and rescan
 to apply changes. Leave the worker setting at **Auto** unless you need
 to limit disk activity.
 
@@ -164,8 +177,9 @@ If an item has changed, rescan and review it again.
 The scan root, folders with omissions and targets without verifiable
 identities are protected. Windows also refuses ambiguous shell paths,
 UNC cleanup targets and selected system locations. If the native recycling
-operation fails, Diskglint has no permanent-delete fallback. Restore items
-in the system bin. A move within a synchronized folder can propagate to
+operation fails, Diskglint has no permanent-delete fallback. To restore a
+trashed item on a Mac, select it in Finder’s Trash and choose **File → Put Back**.
+A move within a synchronized folder can propagate to
 other devices. Avoid cleanup while another process is replacing files.
 
 ### Delete permanently
@@ -185,7 +199,8 @@ refresh the parent. Earlier deletions remain in effect.
 
 ## Export a report
 
-**… → Export folder as CSV…** exports the current folder and all scanned
+**… → Export folder as CSV…** or **File → Export Folder as CSV…** on a Mac
+exports the current folder and all scanned
 descendants, including items outside active list filters. The first row
 after the header represents the current folder as `.`. Sizes are exact
 byte counts. Dates are Unix seconds. Columns flag partial results,
@@ -216,27 +231,28 @@ $run.ExitCode
 
 ## Keyboard shortcuts
 
-On macOS the code maps Ctrl to Command, Alt to Option and cleanup to
-Command+Backspace. The Mac bindings still need native verification.
+On a Mac, **⌘** means Command and **⌥** means Option. During text editing,
+copy and delete apply to the text.
 
-| Windows | Action |
-| --- | --- |
-| Ctrl+O | Choose a folder |
-| Ctrl+F | Search names |
-| Ctrl+R or F5 | Rescan the original location or refresh the drive list |
-| Up / Down, Home / End, Page Up / Down | Move through the visible list |
-| Right / Left | Expand, enter or collapse a branch |
-| Enter | Zoom to a folder or reveal a file |
-| Space | Inspect the selected item |
-| Alt+Left / Alt+Right | Back / Forward |
-| Alt+Up or Backspace | Go to the parent folder |
-| Ctrl+C | Copy the selected path |
-| Ctrl+E | Export the current folder |
-| Delete | Review a move to the Recycle Bin |
-| Shift+Delete (Windows) | Review permanent deletion |
-| Ctrl+, | Preferences |
-| F1 | Help |
-| Esc | Close a dialog, clear filters, restore panels or cancel a scan |
+| Windows | macOS | Action |
+| --- | --- | --- |
+| Ctrl+O | ⌘O | Choose a folder |
+| Ctrl+F | ⌘F | Search names |
+| Ctrl+R or F5 | ⌘R | Rescan the original location or refresh volumes |
+| Up / Down | Up / Down | Move through the visible list |
+| Home / End, Page Up / Down | Home / End, Page Up / Down | Jump through the list |
+| Right / Left | Right / Left | Expand, enter or collapse a branch |
+| Enter | Return | Zoom to a folder or reveal a file |
+| Space | Space | Inspect the selected item |
+| Alt+Left / Alt+Right | ⌥← / ⌥→ or ⌘[ / ⌘] | Back / Forward |
+| Alt+Up or Backspace | ⌥↑ or ⌘↑ | Go to the parent folder |
+| Ctrl+C | ⌘C | Copy the selected path |
+| Ctrl+E | ⌘E | Export the current folder |
+| Delete | ⌘Delete (⌘⌫) | Review a move to the Recycle Bin or Trash |
+| Shift+Delete | Context menu only | Review permanent deletion |
+| Ctrl+, | ⌘, | Preferences or Settings |
+| F1 | ⌘? | Help |
+| Esc | Esc | Close a dialog, clear filters, restore panels or cancel a scan |
 
 ## Known limitations
 
@@ -259,10 +275,10 @@ Command+Backspace. The Mac bindings still need native verification.
   replacement characters for unrepresentable names. Some controls are
   sanitized on screen. Dates use the time offset captured at
   startup, so daylight-saving boundaries can affect the displayed day.
-- A compatible graphics driver is needed. Windows 11 x64 is the tested
-  desktop. [Screen reader](https://github.com/AustinGarrod/diskglint/issues/2)
-  and [macOS](https://github.com/AustinGarrod/diskglint/issues/1) acceptance
-  testing remain open.
+- A compatible graphics driver is needed. Local tests cover Windows 11 x64
+  and [Apple Silicon](validation.md#native-macos). Native Intel hardware and
+  [screen reader acceptance](https://github.com/AustinGarrod/diskglint/issues/2)
+  remain open.
 - Preferences are stored in
   `%LOCALAPPDATA%\AustinGarrod\Diskglint\config\preferences.json` on
   Windows and under `~/Library/Application Support/ca.AustinGarrod.Diskglint/`

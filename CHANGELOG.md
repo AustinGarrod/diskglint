@@ -2,6 +2,18 @@
 
 Diskglint uses semantic versions. Release tags are prefixed with `v`.
 
+## Unreleased
+
+- Add macOS menus, native Open and Save sheets, Finder-style navigation,
+  named accessible rows and a window title showing the current folder.
+- Read APFS metadata in batches and show the startup volume once. Preserve
+  the stored spelling of accented names on FAT and exFAT volumes.
+- Match equivalent Unicode spellings in Mac searches, file types and
+  exclusions while retaining the original paths.
+- Copy the selected path when the desktop sends a clipboard event. Text
+  fields keep their own copy behavior.
+- Fix universal packaging and add a [local Mac ZIP check](scripts/verify-macos.sh).
+
 ## [1.1.0](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0) — 2026-12-31
 
 - See how many known folders have been checked, then follow the steps that

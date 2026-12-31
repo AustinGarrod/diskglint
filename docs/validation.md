@@ -1,4 +1,8 @@
-# Windows validation and performance
+# Validation and performance
+
+[Native macOS checks](#native-macos) · [Windows 1.1.0](#windows-110-release) · [Repeat the benchmark](#repeat-the-benchmark)
+
+## Windows test environment
 
 These local checks cover Diskglint 1.0.0 and 1.1.0 on December 31, 2026.
 The host ran Windows 11 Pro x64 build 26100 on an AMD Ryzen 5 7600X
@@ -135,16 +139,16 @@ the Windows x64 and both Mac normal/build graphs. The audit is a snapshot.
 Both Apple targets passed `cargo check --workspace --all-targets` from
 Windows. The packaging script passed Bash syntax validation. The plist
 template was parsed and all eleven ICNS representations checked structurally.
-Linking on macOS, live display, Finder, permissions, Trash, packaging and
-Gatekeeper behavior still need a Mac. Screen reader acceptance, mapped drives,
-network latency and non-NTFS provider coverage also remain open.
+This Windows run covered only cross-target checks for macOS. The
+[native Mac run](#native-macos) followed the Windows releases.
+Screen reader acceptance, mapped drives and network latency remain open.
 
 ## Interface update for 1.1.0
 
 At the first desktop revision after 1.0.0, all 32 routine tests passed
 on the same Windows host. The new checks cover both map
 choices, selection, the folder copy control and label contrast across the
-map palette. The shell action itself still needs native Mac verification.
+map palette.
 Formatting, Clippy with warnings denied, Rust documentation and locked
 type checks for both Apple targets passed.
 
@@ -155,8 +159,7 @@ optimized Windows build exported the same 4,110 files and 28 folders with
 only system directories on PATH. An NTFS equivalent of the
 [Mac sample](macos-handoff.md#reproduce-a-scan) produced 18,874,381 logical
 bytes, one shared allocation and exit code 3 after adding a junction.
-The Mac instructions and packager passed a Bash syntax check. Native
-macOS testing remains open.
+The Mac instructions and packager passed a Bash syntax check at this stage.
 
 ## Scan progress and removal for 1.1.0
 
@@ -223,7 +226,7 @@ The versioned build passed formatting, Clippy and Rust documentation with
 warnings denied, all 46 routine tests and the two Apple target checks from
 Windows. The separate Recycle Bin test used a disposable folder. The
 [scan examples](guide.md#your-first-scan) were rendered in both themes
-with synthetic progress data. Native macOS testing remains open.
+with synthetic progress data.
 
 The local audit reported no known vulnerabilities. The three unmaintained
 packages listed [above](#tooling-and-platform-status) remained outside the
@@ -263,7 +266,193 @@ stopped changing, the public and local executables produced byte-for-byte
 identical CSV reports for all 13,310 files. Their totals matched an
 independent enumeration.
 
+## Native macOS
+
+On December 31, 2026, the local build and checks ran on an **Apple M1 Pro**
+with eight cores, 16 GiB of memory, internal APFS storage and a built-in
+3024×1964 Retina display. The host ran macOS 27.3.1 (26C91), Xcode 27.3
+(27C47), the macOS 27.3 SDK and Rust 1.101.0 (`4fe83d837`). The native
+shell and compiler were arm64. The x86_64 processes reported Rosetta
+translation. The [checklist](macos-handoff.md) and
+[issue #1](https://github.com/AustinGarrod/diskglint/issues/1) describe
+the work that still needs hardware.
+
+### Builds and packages
+
+- The starting point was [`c244e96`](https://github.com/AustinGarrod/diskglint/commit/c244e962147eba4241f050d506fd25c8195ceac2).
+  The [updated code at `ca3a668`](https://github.com/AustinGarrod/diskglint/commit/ca3a6688141d33ad56a4f2762fab7f8f53015854)
+  passed all 56 routine tests in debug and release, both on native arm64
+  and on x86_64 under Rosetta. The four optional exercises also passed
+  separately on each architecture. The 56 routine tests passed offline
+  from a local source archive on arm64. Formatting passed. Rustdoc and
+  Clippy passed with warnings denied.
+- Both Apple targets and `x86_64-pc-windows-msvc` passed locked checks
+  and Clippy for all targets. The Windows resource step used Zig 0.17.1
+  `rc` locally. This Mac did not link or run the Windows executable. See the
+  [native Windows results](#windows-110-release) for 1.1.0.
+- The local cargo-audit 0.23.0 run reported the same three unmaintained
+  packages [listed above](#tooling-and-platform-status) and no known
+  vulnerabilities. None of the three appeared in either Apple or Windows
+  normal/build dependency trees. The license inventory was regenerated
+  with cargo-about 0.9.3.
+- [Package verification](../scripts/verify-macos.sh) extracted fresh arm64,
+  x86_64 and universal ZIPs. The checks covered SHA-256, the versioned
+  plist, resources, all eleven icon representations, license notices,
+  architecture slices, system-library imports, minimum macOS 13.0 and
+  strict ad-hoc signature verification. Both universal slices and the
+  single-architecture executables passed the export checks.
+  The verifier rejected a disposable copy with an incorrect checksum.
+- Each slice of the final extracted universal app started with the
+  disposable folder as its argument and a temporary home directory.
+  A process sample after six seconds showed the AppKit event loop and
+  Metal loaded in both the native and translated processes. Neither
+  wrote a startup error. This check measured startup without inspecting
+  the window.
+- These are local development builds using the workspace version 1.1.0.
+  No hosted CI, Developer ID signing, notarization, public Mac upload or
+  downloaded-app Gatekeeper test was performed.
+
+### Accounting and cleanup
+
+- On APFS the [small fixture](macos-handoff.md#reproduce-a-scan) produced
+  five file names, two folders, **18,874,381 logical bytes** and **10,493,952
+  allocated bytes**. The two movie names shared an inode. Diskglint charged
+  its blocks once, matching `stat`. Adding a symbolic link kept the
+  totals and produced a partial report with exit 3.
+- Across multiple batches, 901 files with Unicode names and a resource
+  fork matched individual metadata checks. The mixed fixture included a
+  sparse file over 8 GiB, a FIFO and a symbolic link. Sorted CSV rows
+  matched the starting build. Both universal slices also agreed on the
+  sparse Studio sample of 4,110 files, 28 folders and 144,029,696,876
+  logical bytes. APFS reported zero allocated data blocks for these
+  length-only files. An existing CSV survived an overwrite attempt.
+- A separate fixture combined an APFS clone, long paths, quoted names,
+  a newline and filesystem compression. All 29 rows matched an independent
+  enumeration. A 1,500,000-byte compressed file occupied 12,288 bytes
+  according to both the scanner and `stat`.
+- An unreadable child yielded a partial CSV containing the readable
+  sibling. Selecting the unreadable folder as the root returned 1 and
+  created no report. Restoring permissions brought both files back.
+- The parent scan counted a mounted disk image as one omission while
+  keeping a sibling. Direct tests ran inside fresh directories on
+  APFS, case-sensitive APFS, HFS+, exFAT, FAT16 and FAT32 **disk images**.
+  Both architectures checked allocations, accented names, a folder changed
+  after review, a subsequent permanent deletion and an untouched sibling.
+  On case-sensitive APFS both slices reported separate files and folders
+  whose names differed only by capitalization.
+- In the extracted arm64 app, cancelling **Move to Trash** preserved both
+  `restore.txt` and `sibling.txt`. Confirming moved only `restore.txt`.
+  The parent refreshed and the item’s inode matched in Trash. Finder’s
+  **File → Put Back** restored it. A rescan found both files and both
+  SHA-256 values matched.
+  Trash was never emptied. A read-only APFS image produced a visible
+  Trash failure with both files and their hashes intact.
+- The desktop harness exercised cancellation and confirmed permanent
+  deletion on disposable items. Adding a child while the confirmation
+  was open blocked removal. A file with the macOS Locked flag stopped a
+  separate deletion after one of three entries. The error reported the
+  count and the refreshed parent showed the remaining items.
+
+### Desktop and display
+
+The app extracted from an arm64 ZIP launched from Finder. The live window
+followed the dark system appearance at 2× and displayed a single startup
+volume. The native Open panel selected a folder. Checks included ⌘O, ⌘F,
+⌘R, ⌘C, ⌘V, Command+comma for Settings, ⌘⌫ for Trash, Escape, ⌘W and ⌘Q.
+Pasting the copied path identified the selected folder. Named
+file rows and their selected state appeared in the accessibility tree.
+These live checks took place during development, before the last menu
+and scanner changes.
+
+The interaction harness covered folder drops, search, filters, zoom,
+history, Option+arrows, sorting, both map modes, exclusions, keyboard
+focus, scan cancellation and appearance changes. Each architecture
+produced 31 offscreen GPU frames including light and dark content, a
+780×500 layout, progress and waiting states, Help, cleanup dialogs and
+a 1060×670-point viewport at **2120×1340 pixels**. All dimensions matched.
+The example below uses synthetic files. Offscreen frames exclude native
+window borders and sheets.
+
+![Diskglint on macOS with a movie selected in the tree, file types and map](images/macos.png)
+
+### Million-file APFS measurements
+
+The [fixture and commands](#macos) use eight readers and 250 files per
+folder. Both optimized builds scanned the same **1,000,000 files and
+4,000 folders**. They reported 8,500,000 logical bytes, 4,096,000,000
+allocated bytes, no aliases, no estimates and no omissions. Both reserved
+99,614,720 bytes in the node and name vectors.
+
+Each row shows medians of five new `measure --views` processes after
+one warm-up per build. The runs were interleaved with caching enabled.
+The first view is the median of each run’s paired scan and index times.
+Peak resident memory comes from `/usr/bin/time -l` over the entire
+command, including ranking and search.
+
+| Build | Scan and account | Index and tree | First view | Rank 1M files | Search 250 matches | Peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `c244e96` | 7,015.5 ms | 57.2 ms | 7,073.0 ms | 230.1 ms | 69.6 ms | 124.7 MiB |
+| `ca3a668` | 4,020.6 ms | 56.3 ms | 4,077.5 ms | 226.7 ms | 52.5 ms | 124.3 MiB |
+
+The median first view took **42% less time**. The five updated runs ranged
+from 3.91 to 4.16 s, compared with 7.01 to 7.52 s for the starting build.
+This workload measures warm metadata reads for very small files in evenly
+sized folders. Whole-volume scans, other filesystems and cold caches can
+behave differently.
+
+A separate trace reported 4,001 known folders including the root and a
+312 ms maximum gap between observed changes during enumeration. The
+optimized arm64 desktop harness cancelled after 10,000 files, retained
+the prior snapshot and reached a fresh initial view in 3.93 s across 526
+steps. It selected row 1,000,000 and found 250 matches. The slowest
+step took 5.22 ms before GPU submission. The harness pauses 5 ms between
+steps during the full scan and does not measure display frame rate.
+
+The x86_64 release harness under Rosetta cancelled after 10,250 files,
+then reached the first view in 4.13 s across 531 steps. Its slowest step
+took 7.64 ms before GPU submission. The same selection and search checks
+passed. Both harness timings are individual runs on the M1 Pro.
+
+### Coverage still needed
+
+The screen locked during **Show in Finder**, before Finder’s selection
+could be confirmed. A hands-on follow-up should cover that selection,
+the ⌘E Save panel, a drag from Finder, the Dock icon, live minimum-size
+resizing and a final desktop pass on the extracted universal ZIP. The
+drop, cleanup, layout and export tests cover application behavior
+independently of these OS interactions.
+
+Native Intel hardware, macOS 13, physical removable drives, macOS privacy
+prompts, VoiceOver and network volumes remain unverified. Rosetta ran
+on the M1 Pro. The permission fixtures used ordinary directory mode bits.
+No broad disk access was granted.
+
 ## Repeat the benchmark
+
+### macOS
+
+Use an unsynced APFS temporary location with room for a million directory
+entries and about 4 GB of file allocations. Each `measure` invocation is
+a new process. The first run warms the cache. `time -l` reports the peak
+resident set for the whole command, including the extra views.
+
+```sh
+work=$(mktemp -d "${TMPDIR:-/tmp}/diskglint-bench.XXXXXXXX")
+sample="$work/Million"
+cargo build -p diskglint-engine --release --locked --examples
+./target/release/examples/populate "$sample" 4000 250
+./target/release/examples/measure "$sample" 8 --views
+for run in 1 2 3 4 5; do
+  /usr/bin/time -l ./target/release/examples/measure "$sample" 8 --views
+done
+./target/release/examples/trace_scan "$sample" 8
+DISKGLINT_LARGE="$sample" cargo test -p diskglint --bin diskglint \
+  --release --locked large_scan_stays_interactive -- --ignored --nocapture
+```
+
+After reviewing the path, remove only the generated benchmark directory.
+
+### Windows
 
 On Windows, start with a small fixture if disk space or time is limited.
 Creating and removing a million files takes much longer than scanning them.

@@ -108,7 +108,9 @@ tools. The following commands must run on a Mac.
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 cargo test --locked --workspace
 ./scripts/package-macos.sh
+./scripts/verify-macos.sh
 ./scripts/package-macos.sh universal
+./scripts/verify-macos.sh universal
 ```
 
 The optional single-architecture arguments are `arm64` and `x86_64`.
@@ -116,8 +118,18 @@ The script assembles `Diskglint.app`, validates its plist, includes native
 icons and notices, applies an ad-hoc signature for local development,
 verifies it and creates a ZIP plus checksum under `dist/macos`.
 
-**No native Mac build has been verified.** Before distribution, test on
-actual Mac hardware, including Finder, native panels, Trash and restore on
-disposable items, removable disks, privacy prompts, APFS allocation,
-VoiceOver and high-DPI rendering. Review distribution signing and
-notarization separately. The local ad-hoc archive is for development.
+The verifier extracts the ZIP to a fresh temporary location, checks the
+checksum, bundle, deployment target, architecture slices, icon sizes and
+notices, then runs complete and partial exports. It also verifies that the
+CLI refuses to replace a report. Use a local APFS temporary directory.
+Single-architecture checks run the one slice in the archive. For a universal
+ZIP the verifier defaults to the shell architecture. On Apple Silicon
+with Rosetta installed, `./scripts/verify-macos.sh universal x86_64`
+exercises the translated CLI. Run the [desktop checks](macos-handoff.md#exercise-the-desktop)
+from a separate extraction.
+
+The [local verification record](validation.md#native-macos) covers the
+M1 Pro run. Native Intel, physical removable storage, privacy prompts and
+VoiceOver remain separate checks. The ZIPs are for local testing only.
+Developer ID signing, notarization, downloaded-app Gatekeeper testing and
+public Mac distribution remain pending.
