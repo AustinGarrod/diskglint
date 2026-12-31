@@ -1,8 +1,8 @@
 # Native macOS verification
 
 Start from the latest `main` in [AustinGarrod/diskglint](https://github.com/AustinGarrod/diskglint).
-The current Windows downloads are version 1.0.0. The revised desktop UI and
-these instructions are in the source branch. The first native Mac run is
+The current Windows downloads are version 1.0.0. Scan progress, the revised
+desktop UI and permanent deletion are on the source branch. The first native Mac run is
 tracked in [issue #1](https://github.com/AustinGarrod/diskglint/issues/1).
 The [accessibility checks](https://github.com/AustinGarrod/diskglint/issues/2)
 are separate. Record the hardware, operating system and commit for each run.
@@ -102,6 +102,9 @@ symbolic link. Check the omission and total. Compare the results with the
   Check light, dark and system appearance, Retina scaling, minimum window size,
   resizing and keyboard focus. Check VoiceOver when available.
 - Compare the tree, largest files and folders, type list and both map modes.
+  Check the progress bar against known folder counts, the changing end of
+  long paths, elapsed time beside the totals and cancellation on a larger
+  disposable folder. The Windows worker limit is separate from the Mac limit.
   Select a tile, reveal it in Finder and compare the copied folder path.
   Verify search, filters, zoom, navigation, rescan, cancel, exclusions and CSV
   export. Check Command+O, Command+F, Command+R, Command+C, Command+E,
@@ -110,6 +113,12 @@ symbolic link. Check the omission and total. Compare the results with the
   to Trash, restore it in Finder and run
   `shasum -a 256 -c "$work/before.sha256"`. Never empty Trash. Verify that
   a failed move leaves the source intact on a suitable test volume.
+- Test **Delete permanently…** only on additional disposable items created
+  for that test in the sample. Cancel first and check that the item remains.
+  Add a new file to a test folder while its confirmation is open and verify
+  deletion is refused. Rescan, review the disposable folder, then confirm.
+  Check the refreshed parent and recheck the untouched sibling. Command+Backspace
+  must still open the Trash confirmation.
 - Test permission denials, external volumes and mount boundaries where
   available. Avoid granting broad disk access just to clear a warning.
   Report anything unavailable, including untested hardware, as outstanding.

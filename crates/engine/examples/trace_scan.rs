@@ -29,8 +29,13 @@ fn main() -> io::Result<()> {
             let mut phase = Phase::Reading;
             let mut previous = (0, 0, 0, p.stage());
             let mut longest = Duration::ZERO;
+            let mut quiet = Duration::ZERO;
+            let mut poll = Duration::ZERO;
+            let mut observed = last;
             while let Err(RecvTimeoutError::Timeout) = done.recv_timeout(Duration::from_millis(40)) {
                 let now = Instant::now();
+                poll = poll.max(now - observed);
+                observed = now;
                 let stage = p.stage();
                 let sample = (p.files(), p.folders(), p.skipped(), stage);
                 let next = stage.phase;
@@ -40,15 +45,34 @@ fn main() -> io::Result<()> {
                     }
                     last = now;
                     previous = sample;
+                } else if next == Phase::Reading {
+                    quiet = quiet.max(now - last);
                 }
                 if next != phase || now - last_sample >= Duration::from_millis(500) {
                     phase = next;
-                    println!("ms={} phase={phase:?} done={} known={} fraction={:.4} files={} folders={} skipped={} unchanged_ms={}",
-                        start.elapsed().as_millis(), stage.completed, stage.total, stage.fraction(), sample.0, sample.1, sample.2, (now - last).as_millis());
+                    let (readers, oldest_ms) = p.active_folder().map_or((0, 0), |active| {
+                        (active.readers, active.elapsed.as_millis())
+                    });
+                    println!(
+                        "ms={} phase={phase:?} done={} known={} fraction={:.4} files={} folders={} skipped={} readers={readers} oldest_read_ms={oldest_ms} unchanged_ms={}",
+                        start.elapsed().as_millis(),
+                        stage.completed,
+                        stage.total,
+                        stage.fraction(),
+                        sample.0,
+                        sample.1,
+                        sample.2,
+                        (now - last).as_millis()
+                    );
                     last_sample = now;
                 }
             }
-            println!("peak_reading_sample_gap_ms={}",longest.as_millis());
+            println!(
+                "peak_reading_sample_gap_ms={} peak_unchanged_ms={} peak_poll_interval_ms={}",
+                longest.as_millis(),
+                quiet.as_millis(),
+                poll.as_millis()
+            );
         });
         let tree = scan(&path, &options, p)?;
         let scanned = start.elapsed();

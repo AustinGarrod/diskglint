@@ -299,3 +299,51 @@ fn deep_hard_links_pick_the_first_component_path_regardless_of_worker_order() ->
     }
     Ok(())
 }
+
+#[test]
+fn rescan_after_concurrent_moves_matches_the_settled_folder() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let base = temp.path();
+    for i in 0..40 {
+        let dir = base.join(format!("part-{i}"));
+        fs::create_dir(&dir)?;
+        fs::write(dir.join("fixed"), b"123")?;
+    }
+    let from = base.join("part-0/in-transit");
+    let to = base.join("part-39/in-transit");
+    fs::write(&from, b"moving")?;
+    let progress = Progress::default();
+    let observed = std::thread::scope(|s| -> io::Result<_> {
+        let worker = s.spawn(|| scan(base, &Options::default(), &progress));
+        for _ in 0..100 {
+            fs::rename(&from, &to)?;
+            fs::rename(&to, &from)?;
+            if worker.is_finished() {
+                break;
+            }
+        }
+        worker.join().unwrap()
+    })?;
+    // A live walk can catch a name on either side of a move. The stable
+    // entries must survive, and a rescan must not retain the old location.
+    assert_eq!(observed[ROOT].folders(), 40);
+    assert!(observed[ROOT].files() >= 40);
+    assert_eq!(progress.stage().fraction(), 1.);
+    fs::rename(&from, &to)?;
+    let settled = rescan(&observed, ROOT, &Options::default(), &progress)?;
+    assert_eq!(settled[ROOT].files(), 41);
+    assert_eq!(settled[ROOT].size(Logical), 126);
+    assert_eq!(settled.omissions().total(), 0);
+    assert!(
+        settled
+            .find(&settled.root().join("part-0/in-transit"))
+            .is_none()
+    );
+    assert!(
+        settled
+            .find(&settled.root().join("part-39/in-transit"))
+            .is_some()
+    );
+    assert_eq!(progress.files(), 41);
+    Ok(())
+}

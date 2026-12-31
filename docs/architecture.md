@@ -18,7 +18,9 @@ flowchart LR
   H --> I[Desktop]
   I -->|query or zoom| G
   I -->|review and confirm| J[Identity checks]
-  J --> K[Native recycle operation]
+  J -->|Recycle or Trash| K[Native recycle operation]
+  J -->|Explicit permanent deletion| M[Remove verified entries]
+  M -->|refresh parent| B
   K -->|refresh parent| B
   F --> L[CSV writer]
 ```
@@ -134,6 +136,18 @@ in a COM apartment. macOS requests
 A failure is surfaced without trying permanent deletion. The app refreshes
 the parent after a successful move. Explorer receives a shell item.
 Finder receives a separate path argument to `open -R`.
+
+**Delete permanently** has a separate confirmation and worker mode.
+The [removal walk](../crates/engine/src/removal.rs) uses the same preflight
+and visits only the selected snapshot entries, children first. It holds
+a parent handle per depth. Windows checks each target handle before
+requesting [FileDispositionInfo](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle)
+on that handle. Unix checks a name without following links and calls
+[unlinkat](https://pubs.opengroup.org/onlinepubs/9799919799/functions/unlink.html)
+relative to the same open directory. A name may still change between the
+Unix check and unlink. Neither path recursively deletes unlisted children.
+An error stops the walk. If some entries were already removed, the worker
+reports the partial count and attempts to refresh the parent.
 
 [CSV export](../crates/engine/src/report.rs) streams relative paths, escapes
 leading spreadsheet formula markers and writes exact bytes. The desktop

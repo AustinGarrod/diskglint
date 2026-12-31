@@ -61,5 +61,6 @@ the folder picker. After a scan the folder and its contents take priority.
 Run locally, read metadata only and make omissions visible. A partial result
 must never look like a complete scan. Distinguish bytes attributed to a file
 from space a user might actually recover. Keep the original path separate
-from anything truncated or escaped for display. No elevation, background
-indexer, telemetry or permanent-delete action.
+from anything truncated or escaped for display. Keep permanent deletion
+separate from the recoverable action and require explicit confirmation.
+No elevation, background indexer or telemetry.

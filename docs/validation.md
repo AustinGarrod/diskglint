@@ -158,6 +158,64 @@ bytes, one shared allocation and exit code 3 after adding a junction.
 The Mac instructions and packager passed a Bash syntax check. Native
 macOS testing remains open.
 
+## Scan progress and removal on main
+
+The following checks cover the source update after the desktop revision.
+They do not describe the 1.0.0 downloads.
+
+### Timing the first view
+
+On the same Windows host, compare `7c6ad91` and `49a0a6c` with the optimized
+static MSVC build. Each row is the median of five separate `measure`
+processes, interleaved by build with the filesystem cache enabled. The
+worker counts match the two automatic settings on this 12-thread CPU.
+The final column is the median of the paired scan and initial view times
+within each process.
+
+| Input | Build | Workers | Scan and account | Index and list | First view |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Million-file sample | Previous | 8 | 170.7 ms | 124.5 ms | 295.2 ms |
+| Million-file sample | Updated | 12 | 153.9 ms | 33.7 ms | 187.6 ms |
+| Windows directory | Previous | 8 | 2,501.6 ms | 42.7 ms | 2,544.2 ms |
+| Windows directory | Updated | 12 | 2,076.8 ms | 13.3 ms | 2,089.8 ms |
+
+Both builds reported identical file counts, folder counts, logical and
+allocated totals, hard-link counts and omissions within each series. The
+Windows directory contained 165,688 files and 176,404 folders. On the
+million-file sample the optimized desktop harness cancelled a scan after
+22,404 files, retained the previous snapshot and completed the next scan
+and initial view in 196 ms across 31 frames. It selected the millionth
+file and searched for 250 matches.
+
+Separate whole-drive traces varied substantially with cache state and
+concurrent transfers. Some intervals had no counter changes for several
+seconds even as the sampler kept running. These are live observations.
+They cannot establish a specific cause or predict uncached scan times.
+The new view shows outstanding reads and time since the last change.
+The [trace example](../crates/engine/examples/trace_scan.rs) samples
+aggregate work without logging file or folder names. Capture stdout in
+memory when diagnosing a busy volume. Writing a trace to that same disk
+can delay the sampler.
+
+### Interaction and safety
+
+The Windows suite exercises progress, cancellation, long path tails,
+minute and hour boundaries, and the status line when items were skipped.
+The offscreen GPU checks cover both active and waiting states and a
+permanent deletion confirmation at 780×500. The optimized desktop binary
+exported 4,110 files, 28 folders and 144,029,696,876 logical bytes from
+the Studio fixture with only Windows system directories on PATH. A second
+attempt returned 1 and left the existing report unchanged.
+
+The Windows suite has 46 routine tests. One moves a file back and forth
+during enumeration and checks the settled location and byte total after
+a rescan. Temporary-directory tests check the two confirmations, Escape, skipped
+and changed items, a junction, a hard link, a moved file, an addition
+after opening the confirmation, and a locked file after partial deletion.
+The parent refreshed after both successful and partial removal. The Apple
+targets were type-checked from Windows. Native APFS behavior is covered
+in the [Mac verification instructions](macos-handoff.md).
+
 ## Repeat the benchmark
 
 On Windows, start with a small fixture if disk space or time is limited.

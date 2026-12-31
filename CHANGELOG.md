@@ -10,6 +10,9 @@ Diskglint uses semantic versions. Release tags are prefixed with `v`.
   scans show minutes and hours.
 - Speed up hard-link accounting and map preparation. Automatic scanning
   can now use up to 12 workers on Windows.
+- Right-click a file or folder and choose **Delete permanently…** to
+  bypass the Recycle Bin or Trash after a separate confirmation. The
+  Windows shortcut is Shift+Delete. Delete still opens the recoverable option.
 - Compare capacity, free space and usage in one drive list. Click a row to scan.
 - Copy the current folder path from the navigation bar and reveal a selected
   item in Explorer or Finder from the map.

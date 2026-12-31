@@ -4,6 +4,10 @@
 
 ## Install and verify
 
+This guide describes the current source. The published Windows 1.0.0
+build predates the measured progress bar, updated status line and
+permanent deletion command.
+
 Get the Windows x64 [installer or portable ZIP](https://github.com/AustinGarrod/diskglint/releases/latest)
 and `SHA256SUMS.txt` from the same release. Version 1.0 was tested on
 Windows 11 x64. The binaries are unsigned. Windows may warn about an
@@ -47,7 +51,8 @@ links and building the map, each have their own bar and fixed item count.
 Long paths keep the last folders visible. Hover to read the full path.
 When several workers are reading, Diskglint shows the longest active read
 and the recent rate across all workers. After two seconds without a
-counter change it shows how long the counters have been quiet. A slow
+counter change it shows how long the counters have been quiet and how
+many folder reads are still pending. A slow
 filesystem call can still be in progress. Moving files during a scan
 can change what the scanner sees. Rescan after the move for fresh totals.
 
@@ -158,10 +163,25 @@ If an item has changed, rescan and review it again.
 
 The scan root, folders with omissions and targets without verifiable
 identities are protected. Windows also refuses ambiguous shell paths,
-UNC recycle targets and selected system locations. If the native recycling
+UNC cleanup targets and selected system locations. If the native recycling
 operation fails, Diskglint has no permanent-delete fallback. Restore items
 in the system bin. A move within a synchronized folder can propagate to
 other devices. Avoid cleanup while another process is replacing files.
+
+### Delete permanently
+
+Right-click one file or folder in the list or map and choose **Delete
+permanently…**. On Windows, **Shift+Delete** opens the same confirmation.
+Check the path and the number of items in the folder.
+Confirm with **Delete permanently** only if you want to bypass the
+Recycle Bin or Trash. **This cannot be undone in Diskglint.** Choose
+**Cancel** or press **Esc** to leave the item in place.
+
+The same identity and completeness checks apply. A folder is checked
+before deletion starts. Diskglint then removes the reviewed entries one
+at a time. If a later entry is busy or changes, the operation can stop
+partway through. Diskglint reports the count removed and attempts to
+refresh the parent. Earlier deletions remain in effect.
 
 ## Export a report
 
@@ -213,6 +233,7 @@ Command+Backspace. The Mac bindings still need native verification.
 | Ctrl+C | Copy the selected path |
 | Ctrl+E | Export the current folder |
 | Delete | Review a move to the Recycle Bin |
+| Shift+Delete (Windows) | Review permanent deletion |
 | Ctrl+, | Preferences |
 | F1 | Help |
 | Esc | Close a dialog, clear filters, restore panels or cancel a scan |

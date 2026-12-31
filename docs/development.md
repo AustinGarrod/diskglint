@@ -79,8 +79,9 @@ regular preferences file.
 - **Live progress** — Run `cargo run --locked --release -p diskglint-engine --example trace_scan -- <folder>`
   to sample aggregate counts and pass timings without printing names.
   An optional final integer sets the worker count. Samples can miss short
-  passes. The longest gap includes the sampling interval. Repeat with the
-  same cache conditions when comparing changes.
+  passes. Compare `peak_unchanged_ms` with `peak_poll_interval_ms` so
+  delays in sampling or output are visible. The gap between observed changes
+  includes the polling interval. Repeat under similar cache conditions.
   With `DISKGLINT_IMAGES` set to a local output directory, run
   `cargo test -p diskglint --bin diskglint render_progress -- --ignored`
   to inspect synthetic active and waiting states at minimum window size.
@@ -91,6 +92,7 @@ regular preferences file.
 | --- | --- |
 | Directory enumeration, volume adapters | `crates/engine/src/platform/` |
 | Identity, allocation, omissions, rescans | `crates/engine/src/model.rs`, `scan.rs` |
+| Progress and verified removal | `crates/engine/src/progress.rs`, `removal.rs` |
 | Derived views and export format | `crates/engine/src/analysis.rs`, `report.rs` |
 | Background operations and shell handoff | `src/work.rs`, `src/native.rs`, `src/report.rs` |
 | Interaction state, panes and dialogs | `src/app/` |

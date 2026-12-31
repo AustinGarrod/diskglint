@@ -25,7 +25,7 @@
 
 *Screenshots show the current `main` branch. The Windows downloads above
 contain [version 1.0.0](https://github.com/AustinGarrod/diskglint/releases/tag/v1.0.0),
-which predates the [interface update](CHANGELOG.md#unreleased).*
+which predates the [scan and cleanup changes](CHANGELOG.md#unreleased).*
 
 Diskglint is a Rust desktop disk usage analyzer inspired by WinDirStat.
 Scan a drive or a folder, compare the largest files and zoom into the
@@ -62,7 +62,7 @@ There is no Mac binary in this release.
 | How much did this folder change? | Rescan it from its context menu. **Scan details** compares the totals before and after the update. |
 | Why is this file so large? | Switch between **Logical** and **On disk**. Shared hard-link allocations count once. |
 | Is it one large download or hundreds of smaller ones? | Switch the treemap from **By folder** to **By type**. Click a type to filter the list. |
-| What can I move safely? | Inspect the full path, reveal the item in Explorer and review the confirmation. Diskglint only requests a move to the Recycle Bin or Trash. |
+| How do I clean up? | Review the full path, then move the item to the Recycle Bin or Trash. The current source also offers a separate **Delete permanently…** command that you can’t undo. |
 | Can I keep a record? | Export the current folder to CSV or use the [command-line export](docs/guide.md#export-a-report). |
 
 ![Largest files ranked by size above a treemap grouped by extension](docs/images/light-types.png)
