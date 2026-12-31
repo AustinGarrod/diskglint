@@ -13,7 +13,8 @@ with the committed lockfile. Release preparation and testing run locally.
   needs the SDK. Use PowerShell 7.2 or newer for the scripts.
 - On a Mac use Xcode Command Line Tools and the appropriate native Rust target.
   Mac support is awaiting native verification. The development bundle targets
-  macOS 13 or newer.
+  macOS 13 or newer. Follow the [Mac verification checklist](macos-handoff.md)
+  for the local build, archive checks and a disposable sample.
 - Node and npm are only needed to regenerate artwork. NSIS is only needed to
   package the Windows installer.
 
@@ -70,8 +71,9 @@ regular preferences file.
   sparse lengths for the large example media, and renders WGPU frames in
   `.local/screenshots`. It requires a local graphics adapter. Keep the fixture
   on a local drive outside sync folders. Copying sparse files can expand them.
-  Review the frames. `-PublishScreenshots` copies three images into
-  `docs/images` locally. Check the paths and titles before committing.
+  The drive chooser uses synthetic capacities and labels. Review the frames.
+  `-PublishScreenshots` copies four images into `docs/images` locally.
+  Check the paths and titles before committing.
 - **Large scan** — The [benchmark instructions](validation.md#repeat-the-benchmark)
   reproduce the disk fixture and ignored interaction stress test.
 

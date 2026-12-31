@@ -97,6 +97,9 @@ repeat the process.
 
 ## macOS development builds
 
+The [native Mac checklist](macos-handoff.md) includes archive verification,
+a disposable APFS sample and desktop checks for a fresh clone.
+
 The local script supports a host build, a selected architecture or a
 universal archive. It targets macOS 13 and requires Apple’s command line
 tools. The following commands must run on a Mac.

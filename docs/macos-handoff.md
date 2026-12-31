@@ -1,0 +1,124 @@
+# Native macOS verification
+
+Start from the latest `main` in [AustinGarrod/diskglint](https://github.com/AustinGarrod/diskglint).
+The current Windows downloads are version 1.0.0. The revised desktop UI and
+these instructions are in the source branch. The first native Mac run is
+tracked in [issue #1](https://github.com/AustinGarrod/diskglint/issues/1).
+The [accessibility checks](https://github.com/AustinGarrod/diskglint/issues/2)
+are separate. Record the hardware, operating system and commit for each run.
+
+## Build on the Mac
+
+Check the remote and working tree before pulling. Preserve any local changes.
+For an unmodified clone on `main`, run `git pull --ff-only origin main`.
+Run these commands at the repository root on macOS 13 or later. See
+[development setup](development.md) for prerequisites. All checks and builds
+run locally. Keep GitHub Actions and hosted CI disabled.
+
+```sh
+git remote -v
+git status -sb
+git rev-parse HEAD
+sw_vers
+uname -m
+xcode-select -p
+rustc -Vv
+rustup component add rustfmt clippy
+cargo fmt --all -- --check
+cargo clippy --workspace --locked --all-targets -- -D warnings
+cargo test --workspace --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+./scripts/package-macos.sh
+```
+
+Start with the host architecture. Note whether the shell runs through Rosetta.
+For a universal build, add both Rust targets and run the packager again.
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+./scripts/package-macos.sh universal
+```
+
+## Verify the archive someone would open
+
+Use a fresh directory. Check the extracted bundle as well as the build product.
+These commands select the native ZIP. For the second pass, set `arch=universal`
+and repeat with a new temporary directory.
+
+```sh
+arch=$(uname -m)
+version=$(awk -F'"' '/^version = "/ {print $2; exit}' Cargo.toml)
+zip="Diskglint-$version-macos-$arch-local.zip"
+(cd dist/macos && shasum -a 256 -c "$zip.sha256")
+work=$(mktemp -d "${TMPDIR:-/tmp}/diskglint.XXXXXXXX")
+ditto -x -k "dist/macos/$zip" "$work"
+app="$work/Diskglint.app"
+exe="$app/Contents/MacOS/Diskglint"
+plutil -lint "$app/Contents/Info.plist"
+codesign --verify --strict --verbose=2 "$app"
+codesign -dv --verbose=4 "$app"
+lipo -archs "$exe"
+```
+
+Check the icon, version, resources and third-party notices. For a universal
+binary, verify both slices with `lipo -verify_arch arm64 x86_64 "$exe"`.
+The script signs ad hoc for local testing. Developer ID signing, notarization
+and public distribution are separate decisions. Keep the ZIP local.
+
+## Reproduce a scan
+
+With the same `work` and `exe` variables, create a small folder with spaces,
+a hard link and a sibling for the Trash test. Use an APFS location outside
+any synced folder. Stop if any setup command fails.
+
+```sh
+sample="$work/Studio"
+mkdir -p "$sample/Films" "$sample/Photos"
+dd if=/dev/zero of="$sample/Films/North Shore.mp4" bs=1048576 count=8
+dd if=/dev/zero of="$sample/Photos/Coast.jpg" bs=1048576 count=2
+ln "$sample/Films/North Shore.mp4" "$sample/Films/Second name.mp4"
+printf 'keep\n' > "$sample/sibling.txt"
+printf 'restore\n' > "$sample/restore.txt"
+shasum -a 256 "$sample/sibling.txt" "$sample/restore.txt" > "$work/before.sha256"
+"$exe" --export "$sample" "$work/before.csv"
+ln -s ../Photos "$sample/Films/Shortcut"
+result=0
+"$exe" --export "$sample" "$work/with-link.csv" || result=$?
+test "$result" = 3
+open -n "$app"
+```
+
+Before Finder adds metadata the first scan has five file names, two folders
+and 18,874,381 logical bytes. The two movie names share one allocation.
+Check the inode, size and allocated blocks with `stat -f '%i %z %b %N'` on
+those files. The second report should exit with status 3 for the skipped
+symbolic link. Check the omission and total. Compare the results with the
+[accounting rules](guide.md#understand-the-totals).
+
+## Exercise the desktop
+
+- Launch the extracted app from Finder. Confirm the Dock icon, drive names,
+  free space, the folder picker and drag and drop. Scan only disposable data.
+  Check light, dark and system appearance, Retina scaling, minimum window size,
+  resizing and keyboard focus. Check VoiceOver when available.
+- Compare the tree, largest files and folders, type list and both map modes.
+  Select a tile, reveal it in Finder and compare the copied folder path.
+  Verify search, filters, zoom, navigation, rescan, cancel, exclusions and CSV
+  export. Check Command+O, Command+F, Command+R, Command+C, Command+E,
+  Command+comma, Option+arrows and Escape.
+- Cancel a Trash confirmation first. Then move **only the new restore.txt**
+  to Trash, restore it in Finder and run
+  `shasum -a 256 -c "$work/before.sha256"`. Never empty Trash. Verify that
+  a failed move leaves the source intact on a suitable test volume.
+- Test permission denials, external volumes and mount boundaries where
+  available. Avoid granting broad disk access just to clear a warning.
+  Report anything unavailable, including untested hardware, as outstanding.
+- Close test windows and processes. Preserve existing files, user preferences
+  and unrelated Trash contents. Keep private paths, host details and local
+  packages out of Git.
+
+Fix reproducible defects, add regression tests and rerun the affected checks.
+Update [validation](validation.md), [release instructions](releasing.md)
+and the [README](../README.md) to describe exactly what ran. Distinguish a
+cross-target check, a linked slice, a translated process and a native run.
+A universal ZIP alone cannot establish testing on both kinds of hardware.

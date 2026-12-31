@@ -23,6 +23,10 @@
   <img src="docs/images/light-selected.png" alt="Diskglint showing the Studio directory, a ranked extension list and a color-coded treemap. Films occupies about a third of the folder." width="1240">
 </picture>
 
+*Screenshots show the current `main` branch. The Windows downloads above
+contain [version 1.0.0](https://github.com/AustinGarrod/diskglint/releases/tag/v1.0.0),
+which predates the [interface update](CHANGELOG.md#unreleased).*
+
 Diskglint is a Rust desktop disk usage analyzer inspired by WinDirStat.
 Scan a drive or a folder, compare the largest files and zoom into the
 directories that hold them. The tree, extension list and map work from one
@@ -46,7 +50,8 @@ indexing service or sign-in.
 
 **macOS** — Apple Silicon and Intel source targets and a
 [local bundle script](docs/releasing.md#macos-development-builds) are included.
-Both targets have been type-checked from Windows. Native build, launch,
+Both targets have been type-checked from Windows. The [Mac checklist](docs/macos-handoff.md)
+includes a reproducible test folder and local packaging commands. Native build, launch,
 Finder and Trash verification are [tracked here](https://github.com/AustinGarrod/diskglint/issues/1).
 There is no Mac binary in this release.
 
@@ -62,7 +67,8 @@ There is no Mac binary in this release.
 
 ![Largest files ranked by size above a treemap grouped by extension](docs/images/light-types.png)
 
-The images are frames from the application on Windows. The [sample directory](scripts/New-Sample.ps1)
+The images are frames from the application on Windows. The [drive chooser](docs/images/compact-drives.png)
+shows fictional drives. The [sample directory](scripts/New-Sample.ps1)
 contains real sparse files with fictional names. Its logical size is much
 larger than the storage it occupies. Compare the [light](docs/images/light-selected.png)
 and [dark](docs/images/dark.png) views.

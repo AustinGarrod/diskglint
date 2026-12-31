@@ -139,6 +139,25 @@ Linking on macOS, live display, Finder, permissions, Trash, packaging and
 Gatekeeper behavior still need a Mac. Screen reader acceptance, mapped drives,
 network latency and non-NTFS provider coverage also remain open.
 
+## Interface update on main
+
+The source branch includes a desktop revision after 1.0.0. On the same
+Windows host, all 32 routine tests passed. The new checks cover both map
+choices, selection, the folder copy control and label contrast across the
+map palette. The shell action itself still needs native Mac verification.
+Formatting, Clippy with warnings denied, Rust documentation and locked
+type checks for both Apple targets passed.
+
+The offscreen desktop test rendered the drive picker, results and dialogs
+against the Studio sample and synthetic drive labels. Review covered light
+and dark themes, a 780×500 window and 150% display scaling. A separate
+optimized Windows build exported the same 4,110 files and 28 folders with
+only system directories on PATH. An NTFS equivalent of the
+[Mac sample](macos-handoff.md#reproduce-a-scan) produced 18,874,381 logical
+bytes, one shared allocation and exit code 3 after adding a junction.
+The Mac instructions and packager passed a Bash syntax check. Native
+macOS testing remains open.
+
 ## Repeat the benchmark
 
 On Windows, start with a small fixture if disk space or time is limited.
