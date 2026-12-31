@@ -23,6 +23,12 @@ need to answer these together.
   file-manager-like list useful on its own. Preserve familiar sorting,
   keyboard navigation and reporting. Keep cleanup deliberate and limited
   to one reviewed selection at a time.
+- Two existing Rust projects share the name RustDirStat. The
+  [desktop and terminal project](https://github.com/freeknet/rustdirstat)
+  illustrates the value of a headless core. The
+  [disk reporter](https://github.com/cschladetsch/RustDirStat) makes
+  comparisons between scans useful. Keep measurement independent of the UI
+  so that the same code can power interactive inspection and local reports.
 
 These observations come from the projects' published material. They are
 design inputs, not a benchmark of those applications.

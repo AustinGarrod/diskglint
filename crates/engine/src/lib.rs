@@ -1,0 +1,13 @@
+//! Diskglint's headless scanning, space accounting and analysis engine.
+//!
+//! All functions that touch the filesystem are synchronous. The desktop
+//! application calls them from workers and only shares finished snapshots.
+mod model;
+mod platform;
+mod report;
+mod scan;
+
+pub use model::{Id, Metric, Node, Omissions, Problem, ROOT, Tree, UserPath};
+pub use platform::{Volume, volumes};
+pub use report::export_csv;
+pub use scan::{Options, Phase, Progress, rescan, scan, verify_trash};

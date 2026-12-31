@@ -1,0 +1,28 @@
+[package]
+name = "diskglint-engine"
+description = "Diskglint's filesystem scanner and space accounting"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+globset = "0.4"
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+csv = "1.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_WindowsProgramming"] }
+
+[target.'cfg(not(windows))'.dependencies]
+sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
+
+[dev-dependencies]
+tempfile = "3.27"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }

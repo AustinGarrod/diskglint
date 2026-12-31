@@ -1,0 +1,445 @@
+use crate::{
+    Id, Node, Omissions, Problem, ROOT, Tree,
+    platform::{self, Entry, Kind},
+};
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use rayon::Scope;
+use std::{
+    collections::{HashMap, VecDeque},
+    ffi::OsString,
+    fs, io,
+    path::{Path, PathBuf},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed},
+    },
+};
+
+const PROBLEM_LIMIT: usize = 512;
+
+#[derive(Default, Clone, Debug)]
+pub struct Options {
+    /// Empty selects a conservative default based on available parallelism.
+    pub threads: Option<usize>,
+    /// Globs containing a slash match paths relative to the original scan root.
+    /// Other globs match a single file or folder name at any depth.
+    pub patterns: Vec<String>,
+}
+
+struct Rules {
+    names: GlobSet,
+    paths: GlobSet,
+}
+
+impl Options {
+    pub fn validate(&self) -> io::Result<()> {
+        self.rules().map(drop)
+    }
+
+    fn rules(&self) -> io::Result<Rules> {
+        let mut names = GlobSetBuilder::new();
+        let mut paths = GlobSetBuilder::new();
+        for pattern in &self.patterns {
+            let pattern = pattern.trim().replace('\\', "/");
+            if pattern.is_empty() {
+                continue;
+            }
+            let glob = GlobBuilder::new(pattern.trim_start_matches('/'))
+                .case_insensitive(cfg!(windows))
+                .literal_separator(true)
+                .build()
+                .map_err(io::Error::other)?;
+            if pattern.contains('/') {
+                paths.add(glob);
+            } else {
+                names.add(glob);
+            }
+        }
+        Ok(Rules {
+            names: names.build().map_err(io::Error::other)?,
+            paths: paths.build().map_err(io::Error::other)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Phase {
+    Reading,
+    Merging,
+    Accounting,
+}
+
+#[derive(Default)]
+pub struct Progress {
+    cancel: AtomicBool,
+    phase: AtomicU8,
+    files: AtomicU64,
+    dirs: AtomicU64,
+    bytes: AtomicU64,
+    skipped: AtomicU64,
+    location: Mutex<PathBuf>,
+}
+
+impl Progress {
+    pub fn cancel(&self) {
+        self.cancel.store(true, Relaxed);
+    }
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Relaxed)
+    }
+    pub fn files(&self) -> u64 {
+        self.files.load(Relaxed)
+    }
+    pub fn folders(&self) -> u64 {
+        self.dirs.load(Relaxed)
+    }
+    pub fn bytes(&self) -> u64 {
+        self.bytes.load(Relaxed)
+    }
+    pub fn skipped(&self) -> u64 {
+        self.skipped.load(Relaxed)
+    }
+    pub fn location(&self) -> Option<PathBuf> {
+        self.location.try_lock().ok().map(|p| p.clone())
+    }
+    pub fn phase(&self) -> Phase {
+        match self.phase.load(Relaxed) {
+            2 => Phase::Accounting,
+            1 => Phase::Merging,
+            _ => Phase::Reading,
+        }
+    }
+    fn check(&self) -> io::Result<()> {
+        if self.cancelled() {
+            Err(io::Error::new(io::ErrorKind::Interrupted, "Scan cancelled"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+pub fn scan(path: &Path, options: &Options, progress: &Progress) -> io::Result<Tree> {
+    progress.check()?;
+    // Resolve an explicitly selected root once. Descendant links are never followed.
+    let root = fs::canonicalize(path)?;
+    let mut tree = read(&root, &root, options, progress)?;
+    account(&mut tree, progress)?;
+    Ok(tree)
+}
+
+pub fn rescan(tree: &Tree, id: Id, options: &Options, progress: &Progress) -> io::Result<Tree> {
+    progress.check()?;
+    if id == ROOT {
+        return scan(tree.root(), options, progress);
+    }
+    if !tree[id].is_dir() || options.patterns != tree.patterns {
+        return Err(io::Error::other(
+            "The exclusion rules changed or this is not a folder. Rescan the root.",
+        ));
+    }
+    let path = tree.verify(id, false)?;
+    let updated = read(&path, tree.root(), options, progress)?;
+    if updated.device != tree.device || updated[ROOT].key != tree[id].key {
+        return Err(io::Error::other(
+            "Folder changed while rescanning. Rescan the parent.",
+        ));
+    }
+    let mut next = splice(tree, id, &updated, progress)?;
+    drop(updated);
+    account(&mut next, progress)?;
+    Ok(next)
+}
+
+fn read(path: &Path, base: &Path, options: &Options, progress: &Progress) -> io::Result<Tree> {
+    let (root, device) = platform::inspect(path)?;
+    if root.kind != Kind::Dir {
+        return Err(io::Error::other("Choose a folder or drive to scan."));
+    }
+    let rules = options.rules()?;
+    let mut tree = Tree::new(path, device, &options.patterns);
+    tree.push(Node::from_entry(ROOT, &root), &root.name)?;
+    let threads = options
+        .threads
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map_or(4, usize::from)
+                .clamp(2, 8)
+        })
+        .clamp(1, 32);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .thread_name(|i| format!("scan-{i}"))
+        .build()
+        .map_err(io::Error::other)?;
+    let state = State {
+        tree: Mutex::new(tree),
+        error: Mutex::new(None),
+        rules,
+        device,
+        base,
+        progress,
+    };
+    pool.scope(|scope| state.visit(scope, ROOT));
+    if let Some(e) = state.error.into_inner().unwrap() {
+        return Err(e);
+    }
+    progress.check()?;
+    Ok(state.tree.into_inner().unwrap())
+}
+
+struct State<'a> {
+    tree: Mutex<Tree>,
+    error: Mutex<Option<io::Error>>,
+    rules: Rules,
+    device: u64,
+    base: &'a Path,
+    progress: &'a Progress,
+}
+
+impl State<'_> {
+    fn visit<'s>(&'s self, scope: &Scope<'s>, id: Id) {
+        if self.progress.cancelled() {
+            return;
+        }
+        let (path, key) = {
+            let tree = self.tree.lock().unwrap();
+            (tree.path(id), tree[id].key)
+        };
+        self.progress.dirs.fetch_add(1, Relaxed);
+        if let Ok(mut current) = self.progress.location.try_lock() {
+            current.clone_from(&path);
+        }
+        let mut entries: Vec<Entry> = Vec::new();
+        let mut omitted = Omissions::default();
+        let mut issues = Vec::new();
+        let mut relative = path.strip_prefix(self.base).unwrap_or(&path).to_owned();
+        let mut record = |name: Option<OsString>, err: io::Error| {
+            omitted.errors += 1;
+            if issues.len() < PROBLEM_LIMIT {
+                issues.push(Problem {
+                    folder: id,
+                    name,
+                    message: err.to_string(),
+                });
+            }
+        };
+        let result = platform::read_dir(&path, self.device, key, &mut |item| {
+            if self.progress.cancelled() {
+                return false;
+            }
+            match item {
+                Err((name, e)) => record(name, e),
+                Ok(item) => {
+                    let excluded = (!self.rules.names.is_empty()
+                        && self.rules.names.is_match(&item.name))
+                        || (!self.rules.paths.is_empty() && {
+                            relative.push(&item.name);
+                            let matches = self.rules.paths.is_match(&relative);
+                            relative.pop();
+                            matches
+                        });
+                    if excluded {
+                        omitted.excluded += 1;
+                    } else if item.kind == Kind::Skip {
+                        omitted.links += 1;
+                    } else {
+                        if item.kind == Kind::File {
+                            self.progress.bytes.fetch_add(item.logical, Relaxed);
+                            self.progress.files.fetch_add(1, Relaxed);
+                        }
+                        entries.push(item);
+                    }
+                }
+            }
+            true
+        });
+        let stamp = result.as_ref().ok().copied();
+        if let Err(err) = result {
+            if id == ROOT {
+                self.fail(err);
+                return;
+            }
+            record(None, err);
+        }
+        if self.progress.cancelled() {
+            return;
+        }
+        let mut jobs = Vec::new();
+        {
+            // Only publication takes the lock. Directory I/O occurs concurrently.
+            let mut tree = self.tree.lock().unwrap();
+            let remaining = PROBLEM_LIMIT - tree.problems.len();
+            tree.problems.extend(issues.into_iter().take(remaining));
+            if omitted.total() > 0 {
+                self.progress.skipped.fetch_add(omitted.total(), Relaxed);
+                tree.skipped.insert(id, omitted);
+            }
+            let first = tree.len() as Id;
+            let count = entries.len() as u32;
+            for entry in entries {
+                match tree.push(Node::from_entry(id, &entry), &entry.name) {
+                    Ok(child) if entry.kind == Kind::Dir => jobs.push(child),
+                    Ok(_) => {}
+                    Err(e) => {
+                        self.fail(e);
+                        return;
+                    }
+                }
+            }
+            let folder = &mut tree.nodes[id as usize];
+            if let Some(stamp) = stamp {
+                folder.stamp = stamp;
+            }
+            folder.first = first;
+            folder.count = count;
+        }
+        for child in jobs {
+            scope.spawn(move |s| self.visit(s, child));
+        }
+    }
+
+    fn fail(&self, err: io::Error) {
+        *self.error.lock().unwrap() = Some(err);
+        self.progress.cancel();
+    }
+}
+
+/// Rebuild indices in parent-first order, substituting one subtree. Only
+/// the replacement has been read from disk. Remap diagnostics along with IDs.
+fn splice(old: &Tree, target: Id, new: &Tree, progress: &Progress) -> io::Result<Tree> {
+    progress.phase.store(Phase::Merging as u8, Relaxed);
+    let mut result = Tree::new(old.root(), old.device, &old.patterns);
+    let len =
+        old.len() - old[target].files() as usize - old[target].folders() as usize - 1 + new.len();
+    result.reserve(len, old);
+    result.push(old[ROOT], old.os_name(ROOT))?;
+    let mut pending = VecDeque::from([(old, ROOT, ROOT)]);
+    while let Some((src, parent, dst)) = pending.pop_front() {
+        progress.check()?;
+        if let Some(counts) = src.skipped.get(&parent) {
+            result.skipped.insert(dst, counts.clone());
+            if counts.errors > 0 && result.problems.len() < PROBLEM_LIMIT {
+                let remaining = PROBLEM_LIMIT - result.problems.len();
+                for problem in src
+                    .problems
+                    .iter()
+                    .filter(|p| p.folder == parent)
+                    .take(remaining)
+                {
+                    result.problems.push(Problem {
+                        folder: dst,
+                        ..problem.clone()
+                    });
+                }
+            }
+        }
+        let first = result.len() as Id;
+        result.nodes[dst as usize].first = first;
+        for child in src[parent].children() {
+            let (tree, from) = if std::ptr::eq(src, old) && child == target {
+                (new, ROOT)
+            } else {
+                (src, child)
+            };
+            let mut node = tree[from];
+            node.parent = dst;
+            let next = result.push(node, tree.os_name(from))?;
+            if node.is_dir() {
+                pending.push_back((tree, from, next));
+            }
+        }
+    }
+    Ok(result)
+}
+
+/// Count every pathname logically. Attribute the physical bytes to the
+/// lexicographically first in-scope name for each nonzero filesystem ID.
+fn account(tree: &mut Tree, progress: &Progress) -> io::Result<()> {
+    progress.phase.store(Phase::Accounting as u8, Relaxed);
+    let mut owners: HashMap<[u8; 16], Id> = HashMap::with_capacity(tree.len());
+    for id in tree.ids() {
+        if id % 4096 == 0 {
+            progress.check()?;
+        }
+        let node = &mut tree.nodes[id as usize];
+        node.reset();
+        if node.is_dir() {
+            if let Some(omit) = tree.skipped.get(&id) {
+                tree.omissions.add(omit);
+                node.partial_result();
+            }
+            continue;
+        }
+        if node.estimated() {
+            tree.estimates += 1;
+        }
+        if node.key == [0; 16] {
+            continue;
+        }
+        let owner = owners.entry(node.key).or_insert(id);
+        if *owner != id {
+            let other = *owner;
+            let earlier = tree.path(id) < tree.path(other);
+            if earlier {
+                *owner = id;
+            }
+            tree.nodes[other as usize].link(earlier);
+            tree.nodes[id as usize].link(!earlier);
+            tree.aliases += 1;
+        }
+    }
+    drop(owners);
+    for id in tree.ids().skip(1).rev() {
+        if id % 8192 == 0 {
+            progress.check()?;
+        }
+        let node = tree[id];
+        tree.nodes[node.parent as usize].absorb(node);
+    }
+    progress.check()
+}
+
+/// Refuse a destructive handoff if a previously scanned subtree now includes
+/// any new, replaced, changed, undisclosed or inaccessible entries.
+pub fn verify_trash(tree: &Tree, id: Id, progress: &Progress) -> io::Result<PathBuf> {
+    let path = tree.verify(id, true)?;
+    progress.check()?;
+    if !tree[id].is_dir() {
+        return Ok(path);
+    }
+    let current = read(&path, &path, &Options::default(), progress)?;
+    let changed = || {
+        io::Error::other("Folder contents changed or cannot be verified. Rescan and review first.")
+    };
+    if !current.skipped.is_empty() || tree.device != current.device {
+        return Err(changed());
+    }
+    let mut pending = vec![(id, ROOT)];
+    while let Some((before, after)) = pending.pop() {
+        progress.check()?;
+        let old = tree[before];
+        let now = current[after];
+        if old.key == [0; 16]
+            || old.key != now.key
+            || old.is_dir() != now.is_dir()
+            || old.count != now.count
+            || old.stamp != now.stamp
+            || (!old.is_dir() && old.logical != now.logical)
+        {
+            return Err(changed());
+        }
+        if old.count == 0 {
+            continue;
+        }
+        let by_name: HashMap<_, _> = now
+            .children()
+            .map(|child| (current.os_name(child), child))
+            .collect();
+        for child in old.children() {
+            let other = by_name.get(tree.os_name(child)).ok_or_else(changed)?;
+            pending.push((child, *other));
+        }
+    }
+    tree.verify(id, true)
+}
