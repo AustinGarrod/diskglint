@@ -352,15 +352,40 @@ the work that still needs hardware.
   preceded the separate Mac release. No hosted CI, Developer ID signing
   or Apple notarization was used.
 
-### Mac release candidate
+### Published macOS 1.1.0
 
-The universal ZIP for `macos-v1.1.0` omits AppleDouble metadata.
-The extracted executable and resources matched the locally tested app
-byte for byte. Both slices passed the export checks again.
-`codesign --verify --all-architectures --strict` accepted the ad hoc
-signature. **Gatekeeper rejected this build.** `syspolicy_check distribution`
-reported the ad hoc signature and missing notarization ticket.
-See the [download precautions](guide.md#macos-13-or-later).
+GitHub published [`macos-v1.1.0`](https://github.com/AustinGarrod/diskglint/releases/tag/macos-v1.1.0)
+from [`8f51681`](https://github.com/AustinGarrod/diskglint/commit/8f51681c87def91fb0a8dad5f120050ba030abc5)
+on December 31, 2026, Eastern time (January 1, 2027 UTC). We downloaded
+the universal ZIP and its checksum over anonymous HTTPS. Both matched
+the local files byte for byte and their SHA-256 digests on GitHub.
+
+| Public file | SHA-256 |
+| --- | --- |
+| [Diskglint-1.1.0-macos-universal.zip](https://github.com/AustinGarrod/diskglint/releases/download/macos-v1.1.0/Diskglint-1.1.0-macos-universal.zip) | `099edf4ec182fb87ce2d66434eff061e3117f8d153185d5cc0a120c486ea5500` |
+| [Checksum file](https://github.com/AustinGarrod/diskglint/releases/download/macos-v1.1.0/Diskglint-1.1.0-macos-universal.zip.sha256) | `2800f894218ffac65df43b02115a0559dff8fe544a676af2a88e8fb4e086df58` |
+
+The ZIP contained only the app bundle, without AppleDouble metadata.
+The extracted files matched the tested app. The package checks passed
+on native arm64 and on x86_64 under Rosetta. They included complete and
+partial scans, hard-link accounting and refusal to overwrite a CSV report.
+
+**Gatekeeper rejected the downloaded app** during `spctl --assess`.
+`codesign --verify --all-architectures --strict` accepted its ad hoc
+signature. `syspolicy_check distribution` reported the ad hoc signature
+and missing notarization ticket. See the [download precautions](guide.md#macos-13-or-later).
+
+All 110 files in each public source archive (ZIP and tar.gz) matched the
+tagged tree, including executable permissions. We built the source ZIP
+offline in a fresh directory for each architecture. All 61 routine tests
+passed on native arm64 and again on x86_64 under Rosetta. Each run
+skipped the four optional exercises covered by the earlier local checks.
+
+After publication, [Latest](https://github.com/AustinGarrod/diskglint/releases/latest)
+still opened Windows 1.1.0. We downloaded its installer, portable ZIP
+and checksum file again. All three matched GitHub’s digests and both
+packages matched the Windows checksum file. The Windows tags and
+release assets were unchanged.
 
 ### Accounting and cleanup
 
