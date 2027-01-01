@@ -266,6 +266,30 @@ stopped changing, the public and local executables produced byte-for-byte
 identical CSV reports for all 13,310 files. Their totals matched an
 independent enumeration.
 
+## Public downloads checked from macOS
+
+On December 31, 2026, we downloaded all five files from each release
+page over anonymous HTTPS on the M1 Pro. Both releases were public
+and [Latest](https://github.com/AustinGarrod/diskglint/releases/latest)
+resolved to 1.1.0. Both release descriptions matched their tagged notes.
+
+| Windows release | Tag commit | Files matched in each source archive | Routine tests passed on arm64 |
+| --- | --- | ---: | ---: |
+| [1.0.0](https://github.com/AustinGarrod/diskglint/releases/tag/v1.0.0) | `097251b` | 93 | 26 |
+| [1.1.0](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0) | `1e290d9` | 104 | 40 |
+
+The installers, portable ZIPs and checksum files matched GitHub’s SHA-256
+digests. Both installers and portable ZIPs also matched their release
+manifests. In each release, the installer contained the same five files
+as the portable ZIP, byte for byte, including the versioned x64 executable
+and notices.
+
+The source ZIP and tar.gz contents and executable permissions matched
+each tagged tree. Each source ZIP passed the routine tests in a separate
+build directory with `cargo test --workspace --locked --offline`.
+Test counts vary by platform. For native installation and launch checks,
+see the Windows results above. Both tags predate the native Mac changes.
+
 ## Native macOS
 
 On December 31, 2026, the local build and checks ran on an **Apple M1 Pro**
