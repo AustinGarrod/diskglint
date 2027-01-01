@@ -57,6 +57,9 @@ and generate checksums from the final downloadable bytes.
 
 ## Publish and verify
 
+Windows 1.1.0 uses `v1.1.0`. The [Mac release](#publish-a-mac-build)
+uses a separate tag for the later Mac changes. Keep both tags intact.
+
 The following example assumes a clean, pushed `main` with GitHub CLI
 authenticated as a maintainer. Verify the repository, branch, version and
 paths before running it. Each version has a fresh tag. Do not retarget a
@@ -130,6 +133,56 @@ from a separate extraction.
 
 The [local verification record](validation.md#native-macos) covers the
 M1 Pro run. Native Intel, physical removable storage, privacy prompts and
-VoiceOver remain separate checks. The ZIPs are for local testing only.
-Developer ID signing, notarization, downloaded-app Gatekeeper testing and
-public Mac distribution remain pending.
+VoiceOver remain separate checks.
+
+## Publish a Mac build
+
+The first Mac release uses `macos-v1.1.0`. The Windows tag predates the
+Mac changes. Keep GitHub’s **Latest** link on Windows for this release.
+For subsequent builds, choose a new version and tag.
+
+Run the universal checks above and the [desktop checklist](macos-handoff.md).
+Assess the extracted app with `syspolicy_check distribution Diskglint.app`
+on a Mac with that tool installed. Record the result separately from
+`codesign --verify`. The first Mac download is ad hoc signed. It lacks
+Developer ID signing and Apple notarization and failed the Gatekeeper
+assessment. Disclose these limits alongside the download.
+
+Copy the verified ZIP without repacking it. Generate a checksum that
+names the public file. For example, from the repository root,
+
+```sh
+version=1.1.0
+tag="macos-v$version"
+dir="dist/macos/$tag"
+base="Diskglint-$version-macos-universal"
+zip="$base.zip"
+mkdir "$dir" &&
+  cp "dist/macos/$base-local.zip" "$dir/$zip" &&
+  (cd "$dir" && shasum -a 256 "$zip" > "$zip.sha256" && shasum -a 256 -c "$zip.sha256")
+```
+
+Check that the reviewed source, release notes and links are committed.
+Use a fresh annotated tag at that commit and publish from a draft.
+Stop if the tag, release or staging directory already exists. Compare
+the draft downloads byte for byte with the staged files before publishing.
+
+```sh
+repo=AustinGarrod/diskglint
+git tag -a "$tag" -m "Diskglint $version for macOS"
+git push origin "refs/tags/$tag"
+gh release create "$tag" "$dir/$zip" "$dir/$zip.sha256" --repo "$repo" \
+  --verify-tag --draft --latest=false --title "Diskglint $version for macOS" \
+  --notes-file "docs/releases/$tag.md"
+fresh=$(mktemp -d)
+gh release download "$tag" --repo "$repo" --dir "$fresh" &&
+  cmp "$dir/$zip" "$fresh/$zip" &&
+  cmp "$dir/$zip.sha256" "$fresh/$zip.sha256" &&
+  (cd "$fresh" && shasum -a 256 -c "$zip.sha256")
+```
+
+After verification, publish with
+`gh release edit "$tag" --repo "$repo" --draft=false --latest=false`.
+Download both files anonymously and compare them again. Check the tag,
+its source archives, the Windows download links and the repository’s
+Latest release. Keep all build products outside Git.

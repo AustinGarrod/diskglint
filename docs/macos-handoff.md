@@ -74,8 +74,9 @@ Check the icon, version, resources and third-party notices. For a universal
 binary, use `lipo "$exe" -verify_arch arm64` and
 `lipo "$exe" -verify_arch x86_64` separately. Some toolchains interpret a
 second architecture as a second input file.
-The script signs ad hoc for local testing. Developer ID signing, notarization
-and public distribution are separate decisions. Keep the ZIP local.
+The script signs ad hoc. Verify the ZIP locally before following the
+[Mac release procedure](releasing.md#publish-a-mac-build). Developer ID
+signing and Apple notarization remain separate steps.
 
 ## Reproduce a scan
 

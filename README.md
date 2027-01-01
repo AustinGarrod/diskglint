@@ -18,14 +18,24 @@
   <a href="docs/guide.md">User guide</a>
 </p>
 
+<p align="center">
+  <strong><a href="https://github.com/AustinGarrod/diskglint/releases/download/macos-v1.1.0/Diskglint-1.1.0-macos-universal.zip">Download for macOS 13+</a></strong>
+  &nbsp; · &nbsp;
+  Apple Silicon and Intel
+  &nbsp; · &nbsp;
+  <a href="https://github.com/AustinGarrod/diskglint/releases/download/macos-v1.1.0/Diskglint-1.1.0-macos-universal.zip.sha256">SHA-256</a>
+  <br>
+  Ad hoc signature, no Apple notarization. macOS may block the app.
+  <a href="docs/guide.md#macos-13-or-later">Read before opening</a>.
+</p>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark.png">
   <img src="docs/images/light-selected.png" alt="Diskglint showing the Studio directory, a ranked extension list and a color-coded treemap. Films occupies about a third of the folder." width="1240">
 </picture>
 
-[What's new in 1.1.0](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0) ·
-Follow scan progress, see elapsed time beside the totals and review a
-separate option to delete permanently.
+**Diskglint 1.1.0** · [Windows release](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0)
+· [macOS release](https://github.com/AustinGarrod/diskglint/releases/tag/macos-v1.1.0)
 
 Diskglint is a Rust desktop disk usage analyzer inspired by WinDirStat.
 Scan a drive or a folder, compare the largest files and zoom into the
@@ -38,26 +48,27 @@ indexing service or sign-in.
 
 ## Get started
 
-1. **Windows x64** — Run the [per-user installer](https://github.com/AustinGarrod/diskglint/releases/latest)
-   or extract the portable ZIP and open `Diskglint.exe`. Neither requires Rust.
-   The release is unsigned. Check the [download and verification instructions](docs/guide.md#install-and-verify).
-2. Click a drive row, choose a folder or drop one on the window. The bottom
-   bar shows scan time beside the totals. Click **Scan details** or the
-   skipped count to see what the scan covered.
-3. Click a large tile, press **Space** to see the full path and both sizes,
-   then right-click to reveal it in Explorer. Double-click a folder to zoom.
-4. Use **Largest files** to compare files across subfolders. Choose an
-   extension or press **Ctrl+F** to narrow the results. **Esc** clears filters.
+**Windows x64** — Run the [per-user installer](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0)
+or extract the portable ZIP and open `Diskglint.exe`. Both are unsigned.
+See the [verification instructions](docs/guide.md#install-and-verify).
 
-**macOS 13+ · local development** — [Build and verify a local app](docs/releasing.md#macos-development-builds)
-on a Mac. Drop a folder from Finder or open one with **⌘O**. Search with
-**⌘F** and use **Show in Finder** to locate a selection.
-See the [Mac interface](docs/images/macos.png).
+**macOS 13+** — [Verify the universal ZIP](docs/guide.md#macos-13-or-later),
+extract it and move Diskglint to Applications. This build has no Developer ID
+signature or Apple notarization. See the [Mac interface](docs/images/macos.png).
+
+1. Click a drive or volume, choose a folder or drop one on the window.
+   The bottom bar shows scan time beside the totals. Click **Scan details**
+   to see what the scan covered.
+2. Click a tile and press **Space** to see the full path and both sizes.
+   Right-click to reveal the item in Explorer or Finder. Double-click a
+   folder to zoom.
+3. Use **Largest files** to compare files across subfolders. Choose an
+   extension or press **Ctrl+F** or **⌘F** to search. **Esc** clears filters.
+
 The [M1 Pro checks](docs/validation.md#native-macos) include Finder selection,
 Trash and Put Back, permanent deletion on test copies, CSV export and
 a million-file scan. The x86_64 suite ran under Rosetta. Native Intel
 and physical removable-drive checks remain open.
-The 1.1.0 downloads above are for Windows only.
 
 ## Explore space from different angles
 
@@ -66,7 +77,7 @@ The 1.1.0 downloads above are for Windows only.
 | How much did this folder change? | Rescan it from its context menu. **Scan details** compares the totals before and after the update. |
 | Why is this file so large? | Switch between **Logical** and **On disk**. Shared hard-link allocations count once. |
 | Is it one large download or hundreds of smaller ones? | Switch the treemap from **By folder** to **By type**. Click a type to filter the list. |
-| How do I clean up? | Review the path and press **Delete** to move an item to the Recycle Bin. On Windows, **Shift+Delete** opens a separate confirmation for permanent deletion. You can’t undo it. |
+| How do I clean up? | Press **Delete** on Windows or **⌘⌫** on macOS to review a move to the Recycle Bin or Trash. **Delete permanently…** requires a separate confirmation and can’t be undone. |
 | Can I keep a record? | Export the current folder to CSV or use the [command-line export](docs/guide.md#export-a-report). |
 
 ![Largest files ranked by size above a treemap grouped by extension](docs/images/light-types.png)

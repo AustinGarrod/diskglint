@@ -21,6 +21,21 @@ zip="Diskglint-$version-macos-$arch-local.zip"
 (cd dist/macos && shasum -a 256 -c "$zip.sha256")
 work=$(mktemp -d "${TMPDIR:-/tmp}/diskglint-verify.XXXXXXXX")
 trap 'if [[ "$work" == "${TMPDIR:-/tmp}"/diskglint-verify.* ]]; then rm -rf -- "$work"; fi' EXIT
+cat > "$work/expected" <<'FILES'
+Diskglint.app/
+Diskglint.app/Contents/
+Diskglint.app/Contents/Info.plist
+Diskglint.app/Contents/MacOS/
+Diskglint.app/Contents/MacOS/Diskglint
+Diskglint.app/Contents/Resources/
+Diskglint.app/Contents/Resources/LICENSE.txt
+Diskglint.app/Contents/Resources/Rust-Notices.html
+Diskglint.app/Contents/Resources/THIRD-PARTY.txt
+Diskglint.app/Contents/Resources/diskglint.icns
+Diskglint.app/Contents/_CodeSignature/
+Diskglint.app/Contents/_CodeSignature/CodeResources
+FILES
+unzip -Z1 "dist/macos/$zip" | LC_ALL=C sort | diff -u "$work/expected" -
 ditto -x -k "dist/macos/$zip" "$work"
 app="$work/Diskglint.app"
 exe="$app/Contents/MacOS/Diskglint"

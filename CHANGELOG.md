@@ -1,8 +1,12 @@
 # Changelog
 
-Diskglint uses semantic versions. Release tags are prefixed with `v`.
+Diskglint uses semantic versions. The first Mac release has its own
+`macos-v` tag because it follows the Windows build with the same version.
 
-## Unreleased
+## [1.1.0 for macOS](https://github.com/AustinGarrod/diskglint/releases/tag/macos-v1.1.0) — 2026-12-31
+
+The universal ZIP targets macOS 13 and later. It is signed ad hoc and
+has no Apple notarization. [Read the installation notes](docs/guide.md#macos-13-or-later).
 
 - Add macOS menus, native Open and Save sheets, Finder-style navigation,
   named accessible rows and a window title showing the current folder.
@@ -19,7 +23,7 @@ Diskglint uses semantic versions. Release tags are prefixed with `v`.
   counts, empty lists and completion messages to accessibility tools.
 - Fix universal packaging and add a [local Mac ZIP check](scripts/verify-macos.sh).
 
-## [1.1.0](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0) — 2026-12-31
+## [1.1.0 for Windows](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0) — 2026-12-31
 
 - See how many known folders have been checked, then follow the steps that
   prepare the results. Long paths keep their last components visible.

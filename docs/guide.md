@@ -4,7 +4,11 @@
 
 ## Install and verify
 
-Get the Windows x64 [installer or portable ZIP](https://github.com/AustinGarrod/diskglint/releases/latest)
+Choose [Windows x64](#windows-x64) or [macOS 13 or later](#macos-13-or-later).
+
+### Windows x64
+
+Get the Windows x64 [installer or portable ZIP](https://github.com/AustinGarrod/diskglint/releases/tag/v1.1.0)
 and `SHA256SUMS.txt` from the same release. Version 1.1.0 was tested on
 Windows 11 x64. The binaries are unsigned. Windows may warn about an
 unknown publisher. Follow your device’s security policy.
@@ -30,8 +34,33 @@ file has no independent signature.
   Extract it before running. Close the app and remove the extracted folder
   to uninstall. Both editions use the same user preferences.
 
-Mac builds are [local development builds](releasing.md#macos-development-builds).
-The Windows release has no Mac download.
+### macOS 13 or later
+
+**Read before opening.** The universal app has an ad hoc signature. It has
+no Developer ID signature or Apple notarization. Gatekeeper rejected this
+build in our distribution check. macOS may block it from opening. Review
+[Apple’s guidance on downloaded apps](https://support.apple.com/en-us/102445)
+and follow your device’s security policy.
+
+1. Get the [universal ZIP](https://github.com/AustinGarrod/diskglint/releases/download/macos-v1.1.0/Diskglint-1.1.0-macos-universal.zip)
+   and [checksum](https://github.com/AustinGarrod/diskglint/releases/download/macos-v1.1.0/Diskglint-1.1.0-macos-universal.zip.sha256)
+   from the [Mac release](https://github.com/AustinGarrod/diskglint/releases/tag/macos-v1.1.0).
+   Keep the original ZIP. It includes Apple Silicon and Intel code.
+2. In Terminal, change to the folder containing both downloads and run
+   the following command.
+
+   ```sh
+   shasum -a 256 -c Diskglint-1.1.0-macos-universal.zip.sha256
+   ```
+
+   Expect `Diskglint-1.1.0-macos-universal.zip: OK`. If the check fails,
+   stop. A match verifies the bytes against the release checksum. It
+   does not establish the identity of the developer.
+3. If you trust the download and your device policy permits it, extract
+   the ZIP in Finder and move **Diskglint** to Applications.
+
+The app runs under your account. To remove it, quit and move the app to
+Trash. This leaves your [settings](#known-limitations) in place.
 
 ## Your first scan
 

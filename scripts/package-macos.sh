@@ -1,5 +1,5 @@
 #!/bin/bash
-# Local development build only. No Developer ID, paid account or upload.
+# Build locally with an ad hoc signature. This script never uploads a package.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ "$(uname -s)" != Darwin ]]; then
@@ -54,7 +54,8 @@ cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$resources/
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --all-architectures --strict --verbose=2 "$app"
 archive="Diskglint-$version-macos-$arch-local.zip"
-ditto -c -k --keepParent "$app" "$stage/$archive"
+# The bundle has no resource forks. Omit AppleDouble metadata from the ZIP.
+ditto -c -k --norsrc --keepParent "$app" "$stage/$archive"
 cp "$stage/$archive" dist/macos/
 (cd dist/macos && shasum -a 256 "$archive" > "$archive.sha256")
 echo "Local ad-hoc build at dist/macos/$archive"

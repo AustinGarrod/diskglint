@@ -10,4 +10,6 @@ contents, credentials and identifying screenshots. Reproduction should use
 only files you created for the test.
 
 The latest public Windows release is the supported version for fixes.
-Mac code is under development. Reports about that code are welcome.
+Reports about the [Mac release](https://github.com/AustinGarrod/diskglint/releases/tag/macos-v1.1.0)
+are also welcome. Include the platform and tag because the first Mac
+and Windows 1.1.0 builds come from different commits.

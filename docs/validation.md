@@ -268,7 +268,7 @@ independent enumeration.
 
 ## Public downloads checked from macOS
 
-On December 31, 2026, we downloaded all five files from each release
+On December 31, 2026, we downloaded all five files from each Windows release
 page over anonymous HTTPS on the M1 Pro. Both releases were public
 and [Latest](https://github.com/AustinGarrod/diskglint/releases/latest)
 resolved to 1.1.0. Both release descriptions matched their tagged notes.
@@ -348,9 +348,19 @@ the work that still needs hardware.
   Metal loaded in both the native and translated processes. Neither
   wrote a startup error. The [live window checks](#desktop-and-display)
   used native arm64.
-- These are local development builds using the workspace version 1.1.0.
-  No hosted CI, Developer ID signing, notarization, public Mac upload or
-  downloaded-app Gatekeeper test was performed.
+- These checks used local builds of workspace version 1.1.0. They
+  preceded the separate Mac release. No hosted CI, Developer ID signing
+  or Apple notarization was used.
+
+### Mac release candidate
+
+The universal ZIP for `macos-v1.1.0` omits AppleDouble metadata.
+The extracted executable and resources matched the locally tested app
+byte for byte. Both slices passed the export checks again.
+`codesign --verify --all-architectures --strict` accepted the ad hoc
+signature. **Gatekeeper rejected this build.** `syspolicy_check distribution`
+reported the ad hoc signature and missing notarization ticket.
+See the [download precautions](guide.md#macos-13-or-later).
 
 ### Accounting and cleanup
 
