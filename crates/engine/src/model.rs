@@ -238,6 +238,10 @@ impl Tree {
     pub fn omissions(&self) -> &Omissions {
         &self.omissions
     }
+    /// Items skipped directly in this folder, excluding its subfolders.
+    pub fn folder_omissions(&self, folder: Id) -> Option<&Omissions> {
+        self.skipped.get(&folder)
+    }
     pub fn problems(&self) -> &[Problem] {
         &self.problems
     }

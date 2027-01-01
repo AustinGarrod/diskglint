@@ -6,13 +6,16 @@ Diskglint uses semantic versions. Release tags are prefixed with `v`.
 
 - Add macOS menus, native Open and Save sheets, Finder-style navigation,
   named accessible rows and a window title showing the current folder.
-- Read APFS metadata in batches and show the startup volume once. Preserve
+  Keep the current scan available if macOS cannot display a sheet.
+- Read APFS metadata in batches and show the startup volume once. Label
+  reclaimable space as part of the Mac’s available capacity. Preserve
   the stored spelling of accented names on FAT and exFAT volumes.
 - Match equivalent Unicode spellings in Mac searches, file types and
   exclusions while retaining the original paths.
 - Copy the selected path when the desktop sends a clipboard event. Text
   fields keep their own copy behavior.
-- Clarify the size change after a rescan. Expose scan counters, filter
+- Explain when scan rules exclude every item in a folder.
+  Clarify the size change after a rescan. Expose scan counters, filter
   counts, empty lists and completion messages to accessibility tools.
 - Fix universal packaging and add a [local Mac ZIP check](scripts/verify-macos.sh).
 

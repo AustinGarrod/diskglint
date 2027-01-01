@@ -124,6 +124,7 @@ tests use the real worker and event paths without changing desktop settings.
 | Progress and verified removal | `crates/engine/src/progress.rs`, `removal.rs` |
 | Derived views and export format | `crates/engine/src/analysis.rs`, `report.rs` |
 | Background operations and shell handoff | `src/work.rs`, `src/native.rs`, `src/report.rs` |
+| AppKit sheets and menus | `src/work/panels.rs`, `src/app/macos.rs` |
 | Interaction state, panes and dialogs | `src/app/` |
 | Colors, fonts, focus and settings | `src/theme.rs`, `src/preferences.rs` |
 | Native resources and packaging | `assets/`, `build.rs`, `packaging/`, `scripts/` |

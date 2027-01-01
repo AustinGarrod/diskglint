@@ -84,6 +84,13 @@ impl App {
         let total_x = right - 208.;
         let free_x = right - 114.;
         let percent_x = total_x - 94.;
+        // On macOS sysinfo prefers the capacity available for important
+        // usage, which can include space the system is able to reclaim.
+        let (space_header, space_label) = if cfg!(target_os = "macos") {
+            ("Available", "available")
+        } else {
+            ("Free", "free")
+        };
         for (column, stop, text, align) in [
             (
                 left + 13.,
@@ -93,7 +100,7 @@ impl App {
             ),
             (usage_x, percent_x, "Used", Align::Min),
             (percent_x, total_x, "Capacity", Align::Max),
-            (total_x, free_x, "Free", Align::Max),
+            (total_x, free_x, space_header, Align::Max),
         ] {
             label(
                 ui,
@@ -151,7 +158,7 @@ impl App {
                         WidgetInfo::labeled(
                             Role::Button,
                             true,
-                            format!("Scan {title}, {free} free of {total}, {format}"),
+                            format!("Scan {title}, {free} {space_label} of {total}, {format}"),
                         )
                     });
                     if hot {

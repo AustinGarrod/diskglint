@@ -16,10 +16,20 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "macos")]
+mod panels;
+
 pub struct Data {
     pub index: Arc<Index>,
     pub list: Listing,
 }
+
+pub enum Panel {
+    Folder,
+    Export(Arc<Index>),
+}
+
+type PanelResult = Result<Option<PathBuf>, &'static str>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Removal {
@@ -62,8 +72,7 @@ pub struct Ready {
 pub enum Event {
     Preferences(io::Result<Preferences>, time::UtcOffset),
     Volumes(Vec<Volume>),
-    Picked(Option<PathBuf>),
-    SavePanelClosed,
+    PanelClosed(Panel, PanelResult),
     Finished(Arc<Progress>, Result<Option<Ready>, String>),
     View(u64, Arc<Data>),
     Message(String),
@@ -205,22 +214,22 @@ impl Workers {
             query,
         });
     }
-    pub fn select_folder(&self) {
-        // On macOS, construct the sheet on the AppKit thread. Only its
-        // completion is awaited by the worker. Other platforms use a
-        // blocking native panel on the worker as before.
-        #[cfg(target_os = "macos")]
-        let sheet = rfd::AsyncFileDialog::new()
-            .set_title("Choose a folder or volume to scan")
-            .pick_folder();
-        self.background(move || {
-            #[cfg(target_os = "macos")]
-            let path = pollster::block_on(sheet).map(|f| f.path().to_owned());
-            #[cfg(not(target_os = "macos"))]
-            let path = rfd::FileDialog::new()
-                .set_title("Choose a folder or drive to scan")
-                .pick_folder();
-            Event::Picked(path)
+    #[cfg(not(target_os = "macos"))]
+    pub fn show_panel(&self, panel: Panel) {
+        let emit = self.notify.clone();
+        thread::spawn(move || {
+            let result = std::panic::catch_unwind(|| match panel {
+                Panel::Folder => rfd::FileDialog::new()
+                    .set_title("Choose a folder or drive to scan")
+                    .pick_folder(),
+                Panel::Export(_) => rfd::FileDialog::new()
+                    .set_title("Export all items in this folder")
+                    .set_file_name("Diskglint.csv")
+                    .add_filter("CSV report", &["csv"])
+                    .save_file(),
+            })
+            .map_err(|_| "Could not open the file dialog. Please try again.");
+            emit.send(Event::PanelClosed(panel, result));
         });
     }
     pub fn reveal(&self, tree: Arc<Tree>, id: Id) {
@@ -234,32 +243,13 @@ impl Workers {
             }
         });
     }
-    pub fn export(&self, index: Arc<Index>) {
-        let emit = self.notify.clone();
-        #[cfg(target_os = "macos")]
-        let panel = rfd::AsyncFileDialog::new();
-        #[cfg(not(target_os = "macos"))]
-        let panel = rfd::FileDialog::new();
-        let panel = panel
-            .set_title("Export all items in this folder")
-            .set_file_name("Diskglint.csv")
-            .add_filter("CSV report", &["csv"]);
-        #[cfg(target_os = "macos")]
-        let sheet = panel.save_file();
-        self.background(move || {
-            #[cfg(target_os = "macos")]
-            let path = pollster::block_on(sheet).map(|f| f.path().to_owned());
-            #[cfg(not(target_os = "macos"))]
-            let path = panel.save_file();
-            emit.send(Event::SavePanelClosed);
-            let Some(path) = path else {
-                return Event::Idle;
-            };
-            match crate::report::save(&index.tree, index.scope, &path, true) {
+    pub fn export(&self, index: Arc<Index>, path: PathBuf) {
+        self.background(
+            move || match crate::report::save(&index.tree, index.scope, &path, true) {
                 Ok(()) => Event::Message("CSV report saved".into()),
                 Err(e) => Event::Error(format!("Could not save the report. {e}")),
-            }
-        });
+            },
+        );
     }
 
     pub fn scan(&self, target: Target, prefs: Preferences, progress: Arc<Progress>) {

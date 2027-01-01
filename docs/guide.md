@@ -126,8 +126,10 @@ Recycle Bin or Trash can all affect free space. Moving an item to the bin
 can leave the volume’s free space unchanged.
 
 The volume picker reports capacity and available space from the operating
-system. A folder scan adds up the files it could see. Switch to **On disk**
-for a closer view of their allocations. The two totals can still differ.
+system. On macOS, **Available** can include space the system can reclaim.
+The usage bar subtracts that amount from capacity. A folder scan adds up
+the files it could see. Switch to **On disk** for a closer view of their
+allocations. The two totals can still differ.
 
 ## Rescan and review changes
 
@@ -160,9 +162,11 @@ Names without a slash match at every level. Paths containing a slash
 start at the scan root. `*` stays within one component and `**` can
 match multiple levels. Use forward slashes. Matches are case-insensitive
 on Windows. On macOS, exclusions match equivalent Unicode spellings and
-remain case-sensitive. Matching a folder skips its whole subtree. Save and rescan
-to apply changes. Leave the worker setting at **Auto** unless you need
-to limit disk activity.
+remain case-sensitive. Matching a folder skips its whole subtree. Save
+and rescan to apply changes. If the rules exclude every item in the current
+folder, the table says so. **Scan details** lists the rules used for that
+scan. Leave the worker setting at **Auto** unless you need to limit disk
+activity.
 
 ## Reviewing a cleanup
 

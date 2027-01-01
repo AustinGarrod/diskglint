@@ -586,6 +586,97 @@ fn invalid_exclusions_stay_visible_and_edits_apply_on_rescan() {
 }
 
 #[test]
+fn empty_results_distinguish_exclusions_from_a_folder_without_files() {
+    let (dir, mut h) = fixture();
+    fs::create_dir(dir.path().join("Empty")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("../Films", dir.path().join("Photos/Link")).unwrap();
+    h.state_mut().prefs.exclusions = "*.mp4\n*.mov\n*.jpg\n*.csv".into();
+    key(&mut h, Key::F5);
+    let tree = h.state().data.as_ref().unwrap().index.tree.clone();
+    let folder = |name| tree.find(&tree.root().join(name)).unwrap();
+    h.state_mut().navigate(folder("Films"), true);
+    settle(&mut h);
+    h.get_by_label("All items excluded by scan rules");
+    click(&mut h, "Largest files");
+    h.get_by_label("All items excluded by scan rules");
+    #[cfg(unix)]
+    {
+        h.state_mut().navigate(folder("Photos"), true);
+        settle(&mut h);
+        h.get_by_label("Items were skipped. See scan details.");
+    }
+    h.state_mut().navigate(folder("Empty"), true);
+    settle(&mut h);
+    h.get_by_label("This folder is empty");
+    fs::create_dir(dir.path().join("Empty/Subfolder")).unwrap();
+    key(&mut h, Key::F5);
+    click(&mut h, "Largest files");
+    h.get_by_label("No files in this folder");
+}
+
+#[test]
+fn panel_cancellation_and_errors_leave_the_last_scan_available() {
+    let (dir, mut h) = fixture();
+    let original = h.state().data.clone().unwrap();
+    let ctx = h.ctx.clone();
+    h.state_mut().begin_panel();
+    h.state_mut().event(
+        &ctx,
+        Event::PanelClosed(Panel::Export(original.index.clone()), Ok(None)),
+    );
+    assert!(!h.state().picking && h.state().dialog.is_none());
+    h.state_mut().begin_panel();
+    h.state_mut().event(
+        &ctx,
+        Event::PanelClosed(Panel::Folder, Err("File dialog unavailable")),
+    );
+    h.run_steps(3);
+    assert!(!h.state().picking);
+    assert!(matches!(h.state().dialog, Some(Dialog::Error(_))));
+    click(&mut h, "Done");
+    assert!(Arc::ptr_eq(&original, h.state().data.as_ref().unwrap()));
+    h.state_mut().begin_panel();
+    h.state_mut().event(
+        &ctx,
+        Event::PanelClosed(Panel::Folder, Ok(Some(dir.path().join("Films")))),
+    );
+    settle(&mut h);
+    assert!(!h.state().picking);
+    let data = h.state().data.as_ref().unwrap();
+    assert_eq!(data.index.tree.name(ROOT), "Films");
+    assert_eq!(data.list.rows.len(), 2);
+}
+
+#[test]
+fn confirmed_export_writes_the_folder_chosen_before_the_sheet_opened() {
+    let (_dir, mut h) = fixture();
+    key(&mut h, Key::ArrowDown);
+    key(&mut h, Key::Enter);
+    let index = h.state().data.as_ref().unwrap().index.clone();
+    assert_eq!(index.tree.name(index.scope), "Films");
+    let output = tempfile::tempdir().unwrap();
+    let path = output.path().join("Film report.csv");
+    let mut expected = Vec::new();
+    diskglint_engine::export_csv(&index.tree, index.scope, &mut expected).unwrap();
+    let ctx = h.ctx.clone();
+    h.state_mut().begin_panel();
+    h.state_mut().event(
+        &ctx,
+        Event::PanelClosed(Panel::Export(index), Ok(Some(path.clone()))),
+    );
+    assert!(!h.state().picking);
+    let saved = h
+        .state()
+        .workers
+        .events
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap();
+    assert!(matches!(saved, Event::Message(_)));
+    assert_eq!(fs::read(path).unwrap(), expected);
+}
+
+#[test]
 fn failed_scan_preserves_a_browsable_snapshot() {
     let (dir, mut h) = fixture();
     let original = h.state().data.clone().unwrap();
@@ -781,6 +872,11 @@ fn drive_selection_empty_folder_and_keyboard_minimum_filter() {
         free: 5_000_000,
     }]);
     h.run_steps(3);
+    if cfg!(target_os = "macos") {
+        h.get_by_label_contains("5.0 MB available of 12.0 MB");
+    } else {
+        h.get_by_label_contains("5.0 MB free of 12.0 MB");
+    }
     h.get_by_label_contains("Scan Sample").click();
     h.run_steps(4);
     settle(&mut h);

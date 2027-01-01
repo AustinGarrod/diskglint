@@ -99,11 +99,14 @@ retains only a small summary of the previous root for comparisons.
 ## Responsive views
 
 [Workers](../src/work.rs) run scans, exports, shell actions, volume discovery
-and preference I/O off the UI thread. On macOS the main thread presents
-AppKit Open and Save sheets and a worker awaits their completion. Other
-platforms use a blocking picker on a worker. The [Mac menu bar](../src/app/macos.rs)
-queues commands for the next input pass. While a native sheet is open,
-AppKit routes Edit commands to its first responder.
+and preference I/O off the UI thread. The main thread presents the
+[AppKit Open and Save sheets](../src/work/panels.rs). A completion callback
+returns a path only after confirmation. A missing panel or an aborted
+sheet reports an error and keeps the current scan available. Cancellation
+returns quietly. Other platforms use a blocking picker on a worker.
+The [Mac menu bar](../src/app/macos.rs) queues commands for the next input
+pass. While a native sheet is open, AppKit routes Edit commands to its
+first responder.
 
 A channel delivers worker events and requests a repaint. [Progress](../crates/engine/src/progress.rs)
 publishes the completed visit and newly queued children together. Reading

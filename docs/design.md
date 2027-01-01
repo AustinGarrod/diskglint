@@ -36,7 +36,8 @@ design inputs, not a benchmark of those applications.
 ## Desktop controls
 
 The drive chooser uses a table so someone comparing two disks can read down
-the Free column. Each row is one keyboard target. The primary button opens
+the Free column on Windows or Available on macOS. Each row is one
+keyboard target. The primary button opens
 the folder picker. After a scan the folder and its contents take priority.
 
 ![Drive chooser with three sample volumes](images/compact-drives.png)

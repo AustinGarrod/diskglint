@@ -13,7 +13,7 @@ use crate::{
     native,
     preferences::{Preferences, elapsed_time, number, percent, scan_time},
     theme::{self, Kind, *},
-    work::{Data, Event, Removal, RemovalResult, Target, Workers},
+    work::{Data, Event, Panel, Removal, RemovalResult, Target, Workers},
 };
 use diskglint_engine::{Column, Id as Item, Metric, Progress, Query, ROOT, UserPath, View, Volume};
 use eframe::egui::{self, *};
@@ -179,13 +179,17 @@ impl App {
                     self.start(Target::Open(path));
                 }
             }
-            Event::Picked(path) => {
+            Event::PanelClosed(panel, result) => {
                 self.picking = false;
-                if let Some(path) = path {
-                    self.start(Target::Open(path));
+                match result {
+                    Ok(Some(path)) => match panel {
+                        Panel::Folder => self.start(Target::Open(path)),
+                        Panel::Export(index) => self.workers.export(index, path),
+                    },
+                    Ok(None) => {}
+                    Err(message) => self.dialog = Some(Dialog::Error(message.into())),
                 }
             }
-            Event::SavePanelClosed => self.picking = false,
             Event::Volumes(list) => self.volumes = Some(list),
             Event::Finished(progress, result) => {
                 // A cancelled worker can finish a slow OS call after the next
@@ -275,10 +279,7 @@ impl App {
                 }
                 self.data = Some(data);
             }
-            Event::Error(e) => {
-                self.picking = false;
-                self.dialog = Some(Dialog::Error(e));
-            }
+            Event::Error(e) => self.dialog = Some(Dialog::Error(e)),
             Event::Message(text) => self.toast(text),
             Event::View(..) | Event::Idle => {}
         }
@@ -298,7 +299,7 @@ impl App {
     fn pick(&mut self) {
         if !self.picking && self.running.is_none() {
             self.begin_panel();
-            self.workers.select_folder();
+            self.workers.show_panel(Panel::Folder);
         }
     }
     fn export(&mut self) {
@@ -308,7 +309,7 @@ impl App {
         {
             let index = data.index.clone();
             self.begin_panel();
-            self.workers.export(index);
+            self.workers.show_panel(Panel::Export(index));
         }
     }
     fn start(&mut self, target: Target) {

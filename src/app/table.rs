@@ -9,6 +9,30 @@ const ITEM_ROLE: Role = if cfg!(target_os = "macos") {
     Role::ListBoxOption
 };
 
+fn empty_message(data: &Data) -> &'static str {
+    let query = &data.list.query;
+    if query.filtered() {
+        return "No matches in this folder";
+    }
+    let tree = &data.index.tree;
+    let scope = data.index.scope;
+    if tree[scope].partial() {
+        if tree[scope].children().is_empty()
+            && tree
+                .folder_omissions(scope)
+                .is_some_and(|counts| counts.excluded == counts.total())
+        {
+            return "All items excluded by scan rules";
+        }
+        return "Items were skipped. See scan details.";
+    }
+    match query.view {
+        View::Tree => "This folder is empty",
+        View::Folders => "No subfolders here",
+        View::Files => "No files in this folder",
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Columns {
     name: f32,
@@ -402,15 +426,7 @@ impl App {
             }
         }
         if data.list.rows.is_empty() {
-            let msg = if data.list.query.filtered() {
-                "No matches in this folder"
-            } else if self.query.view == View::Folders {
-                "No subfolders here"
-            } else if data.index.tree[data.index.scope].partial() {
-                "No readable items. See scan details."
-            } else {
-                "This folder is empty"
-            };
+            let msg = empty_message(data);
             rows.interact(main, rows.scope_id().with("empty list"), Sense::hover())
                 .widget_info(|| WidgetInfo::labeled(Role::Label, true, msg));
             label(&rows, main, msg, regular(14.), p.dim, Align::Center);
