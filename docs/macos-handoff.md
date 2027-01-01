@@ -125,8 +125,11 @@ cmp "$backup/Discard file.txt" "$sample/Discard file.txt"
 diff -r "$backup/Discard folder" "$sample/Discard folder"
 ```
 
-- Launch the extracted app from Finder. Confirm the Dock icon, drive names,
-  free space, the folder picker and drag and drop. Scan only disposable data.
+- Launch the extracted app from Finder. Check the [icon](../assets/diskglint.png)
+  in the Dock, volume names, available space and the folder picker. macOS
+  can include reclaimable space in the available capacity. Drop a folder
+  from Finder and check its name in the window title and its file count.
+  Scan only disposable data.
   Check light, dark and system appearance, Retina scaling, minimum window size,
   resizing and keyboard focus. Check VoiceOver when available.
 - Compare the tree, largest files and folders, type list and both map modes.
@@ -138,7 +141,9 @@ diff -r "$backup/Discard folder" "$sample/Discard folder"
   export. Check Command+O, Command+F, Command+R, Command+C, Command+E,
   Command+comma, Option+arrows and Escape.
 - Return to the sample root and rescan after Finder has created any metadata.
-  Cancel the Save panel once. Export to the empty `$work/Reports` folder,
+  In the Save sheet, try ⌘A, ⌘C and ⌘V with a disposable filename.
+  Cancel and check that the scan stays available. Reopen the sheet
+  and export to the empty `$work/Reports` folder,
   then run `"$exe" --export "$sample" "$work/Reports/command.csv"`.
   Expect exit 3 for the skipped link. Compare both reports, including
   the root row and the shared allocation flag for the two movie names.

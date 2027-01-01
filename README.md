@@ -50,8 +50,9 @@ indexing service or sign-in.
    extension or press **Ctrl+F** to narrow the results. **Esc** clears filters.
 
 **macOS 13+ · local development** — [Build and verify a local app](docs/releasing.md#macos-development-builds)
-on a Mac. Open a folder with **⌘O**, search with **⌘F** and use
-**Show in Finder** to locate a selection. See the [Mac interface](docs/images/macos.png).
+on a Mac. Drop a folder from Finder or open one with **⌘O**. Search with
+**⌘F** and use **Show in Finder** to locate a selection.
+See the [Mac interface](docs/images/macos.png).
 The [M1 Pro checks](docs/validation.md#native-macos) include Finder selection,
 Trash and Put Back, permanent deletion on test copies, CSV export and
 a million-file scan. The x86_64 suite ran under Rosetta. Native Intel

@@ -291,6 +291,13 @@ the work that still needs hardware.
   All four optional tests passed again on each architecture, using a
   mounted APFS image for the volume exercise. The native offline source
   archive passed all 56 routine tests.
+- The [sheet and volume fixes at `3326f1f`](https://github.com/AustinGarrod/diskglint/commit/3326f1f9d3e37944a6c86869e5a928bae8253649)
+  passed **61 routine tests** in debug and release on native arm64
+  and on x86_64 under Rosetta. Each also passed both rendering exercises,
+  the million-file interaction test and the volume test on APFS and
+  exFAT images. The native suite passed offline from a Git archive in
+  an empty build directory. Formatting, Clippy, Rustdoc and the package
+  checks passed again.
 - Both Apple targets and `x86_64-pc-windows-msvc` passed locked checks
   and Clippy for all targets. The Windows resource step used Zig 0.17.1
   `rc` locally. This Mac did not link or run the Windows executable. See the
@@ -307,6 +314,10 @@ the work that still needs hardware.
   strict ad-hoc signature verification. Both universal slices and the
   single-architecture executables passed the export checks.
   The verifier rejected a disposable copy with an incorrect checksum.
+  AppKit registered the extracted universal app as a regular application.
+  The 512×512 icon from `NSRunningApplication` matched the PNG rendered
+  from `NSWorkspace` byte for byte. It showed Diskglint’s colored tiles
+  and white glint and differed from a generic app icon.
 - Each slice of the extracted universal app started with the
   disposable folder as its argument and a temporary home directory.
   A process sample after six seconds showed the AppKit event loop and
@@ -319,6 +330,11 @@ the work that still needs hardware.
 
 ### Accounting and cleanup
 
+- The startup volume appeared once. Its label and capacity matched
+  Foundation in three readings. The available space was within 1 MiB
+  of `NSURLVolumeAvailableCapacityForImportantUsageKey` each time.
+  That value can include reclaimable storage. The Mac volume picker
+  now labels the column **Available**. Windows retains **Free**.
 - On APFS the [small fixture](macos-handoff.md#reproduce-a-scan) produced
   five file names, two folders, **18,874,381 logical bytes** and **10,493,952
   allocated bytes**. The two movie names shared an inode. Diskglint charged
@@ -329,8 +345,10 @@ the work that still needs hardware.
   sparse file over 8 GiB, a FIFO and a symbolic link. Sorted CSV rows
   matched the starting build. Both universal slices also agreed on the
   sparse Studio sample of 4,110 files, 28 folders and 144,029,696,876
-  logical bytes. APFS reported zero allocated data blocks for these
-  length-only files. An existing CSV survived an overwrite attempt.
+  logical bytes. At `3326f1f` the two extracted slices again produced
+  byte-identical CSVs with 4,139 data rows, including the root.
+  APFS reported zero allocated data blocks for these length-only files.
+  An existing CSV survived an overwrite attempt.
 - A separate fixture combined an APFS clone, long paths, quoted names,
   a newline and filesystem compression. All 29 rows matched an independent
   enumeration. A 1,500,000-byte compressed file occupied 12,288 bytes
@@ -406,12 +424,61 @@ a signed difference when the size changes. Interaction tests check both
 size modes, scan counters, elapsed time, cancellation, filter counts and
 empty results through the accessibility tree.
 
+The next desktop pass used the extracted universal app at `29def1e`
+with a temporary home directory for test settings.
+
+- Dragging **Drop Example** from Finder changed the title from
+  **Drop Test — Diskglint** to **Drop Example — Diskglint**. The scan
+  showed only `Welcome.txt` and no subfolders. Switching between Logical
+  and On disk showed 32 B and 4.1 KB respectively.
+- The light theme displayed at 2×. Returning the tiled window to its
+  previous size restored the file count and modification date columns.
+  The new “Logical size unchanged” message appeared in the accessibility
+  tree after a rescan.
+- In Settings, saving Dark with `*.txt` and rescanning excluded the single
+  file. Scan details showed one exclusion. Selecting System, clearing the
+  rule with ⌘A and Delete, then rescanning restored the file. A search
+  without a match showed “0 matches” and Escape restored the table.
+
+In the earlier Save sheet, **Edit → Select All** and **Edit → Paste** worked.
+Simulated ⌘V left the filename and the nested Go to Folder field unchanged.
+The same input behaved identically in a separate, minimal AppKit app
+with a standard Save sheet. It worked in a regular text field and Finder’s
+Go to Folder field.
+
+One repeat of ⌘O at `29def1e` terminated the app when AppKit returned
+`nil` from `+[NSOpenPanel openPanel]`. The [updated sheets](../src/work/panels.rs)
+handle missing panels and aborted requests as recoverable errors. Cancelling
+keeps the current scan. A separate local test created three pairs of real
+AppKit panels per architecture and checked folder-only selection, New
+Folder, the CSV file type and the suggested filename. A test double
+returned `nil` 100 times per panel per architecture. All 400 calls
+returned safely.
+
+For a live check of the new sheets at `3326f1f`, a temporary test build
+exercised the ⌘O and ⌘E menu shortcuts on each architecture. It checked
+each visible sheet, cancelled it and verified that Paste returned to
+the app. A second pass used disposable starting directories and
+simulated confirmation with `NSModalResponseOK`.
+The chosen folder appeared in the title and the exported report matched
+the packaged CLI byte for byte. These automated checks exercised the
+callbacks without clicking the system Open or Save buttons.
+
+The exclusion check also exposed a misleading “No readable items” message.
+The table now distinguishes folders where all entries were excluded,
+incomplete scans and folders with no files. Tests cover each case.
+
 The interaction harness covered folder drops, search, filters, zoom,
 history, Option+arrows, sorting, both map modes, exclusions, keyboard
 focus, scan cancellation and appearance changes. Each architecture
 produced 31 offscreen GPU frames including light and dark content, a
 780×500 layout, progress and waiting states, Help, cleanup dialogs and
 a 1060×670-point viewport at **2120×1340 pixels**. All dimensions matched.
+In the seven pairs of 2× frames at `3326f1f`, differences greater than
+eight levels in any 8-bit color channel were confined to the status bar
+with the measured scan duration. The compact volume screens matched
+byte for byte.
+
 The example below uses synthetic files. Offscreen frames exclude native
 window borders and sheets.
 
@@ -481,10 +548,18 @@ view in 5.80 s on arm64 and 5.86 s under Rosetta. The slowest steps took
 5.64 ms and 17.12 ms respectively. Cancellation, selection and search
 passed on both architectures.
 
+At `3326f1f` the release harness repeated the checks on a third
+million-file tree. With another local build running, the first view took
+4.95 s on arm64 and 5.01 s under Rosetta. After compilation finished,
+the repeat took **4.53 s** and **4.62 s**, respectively. In each repeat,
+cancelling after 10,000 files kept the previous scan. The next scan
+allowed selection of the final row and returned 250 search matches.
+These are individual checks, separate from the interleaved comparisons.
+
 ### Coverage still needed
 
-The remaining desktop checks are dragging a folder from Finder, viewing
-the Dock icon and checking keyboard editing inside native panels.
+Visual confirmation of the icon in the Dock and a physical keyboard
+paste in the native Save panel remain open.
 
 Native Intel hardware, macOS 13, physical removable drives, macOS privacy
 prompts, VoiceOver and network volumes remain unverified. Rosetta ran
