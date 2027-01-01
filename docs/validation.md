@@ -1,6 +1,6 @@
 # Validation and performance
 
-[Native macOS checks](#native-macos) · [Windows 1.1.0](#windows-110-release) · [Repeat the benchmark](#repeat-the-benchmark)
+[WinDirStat comparison](windirstat.md) · [Native macOS checks](#native-macos) · [Windows 1.1.0](#windows-110-release) · [Repeat the benchmark](#repeat-the-benchmark)
 
 ## Windows test environment
 

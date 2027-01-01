@@ -9,6 +9,11 @@
 </p>
 
 <p align="center">
+  <strong>1 million small files in 185 ms</strong> · <a href="#performance">2.32× as fast as WinDirStat</a><br>
+  <sub>Median of 10 warm NTFS folder scans on one Windows 11 PC</sub>
+</p>
+
+<p align="center">
   <strong><a href="https://github.com/AustinGarrod/diskglint/releases/download/v1.1.0/Diskglint-1.1.0-windows-x64-setup.exe">Download for Windows x64</a></strong>
   &nbsp; · &nbsp;
   <a href="https://github.com/AustinGarrod/diskglint/releases/download/v1.1.0/Diskglint-1.1.0-windows-x64-portable.zip">Portable ZIP</a>
@@ -96,15 +101,40 @@ can leave gaps. Directory sizes include their descendants. Allocation can
 also be shared outside the scan. [Read the accounting rules and limitations](docs/guide.md#understand-the-totals)
 before using a total to estimate how much space you could recover.
 
-### Performance
+## Performance
 
-On one Windows 11 machine, scanning and preparing the first view of
-**one million small files** took **188 ms** on a generated NTFS sample,
-down from **295 ms** in an earlier build. The Windows directory took
-**2.09 s**. These are medians of five runs with warm caches. Drive speed,
-folder structure and other disk activity can change the result considerably.
-See the [test method and measurements](docs/validation.md#timing-the-first-view)
-and [Windows package checks](docs/validation.md#windows-110-release).
+At default worker counts, Diskglint 1.1.0 scanned **one million small
+files** and prepared the folder tree and file type totals in **under a
+quarter of a second on all 10 runs**. The median was 185 ms, compared
+with 429 ms for WinDirStat 2.9.3. That’s **57% less time**.
+
+Diskglint was **3.54× as fast** on the 22,036 files in 427 Rust packages
+from its own lockfile. The largest speedup came from a test with 65,537
+files in a single folder.
+
+| Folder contents | Diskglint | WinDirStat | Diskglint speedup |
+| --- | ---: | ---: | ---: |
+| 1,000,000 files in 4,000 folders | 185 ms | 429 ms | **2.32×** |
+| 100,000 files in 400 folders | 19.1 ms | 73.1 ms | 3.84× |
+| 22,036 files from 427 Rust packages | 45.2 ms | 160 ms | **3.54×** |
+| 16,384 folders with one file each | 183 ms | 991 ms | 5.42× |
+| 65,537 files in a single folder | 32.2 ms | 564 ms | 17.55× |
+| 4,110 files in the Studio sample | 2.50 ms | 34.6 ms | 13.84× |
+
+Each time is the median of 10 warm NTFS folder scans on one Windows 11
+PC. The default worker counts were 12 for Diskglint and 4 for WinDirStat.
+**With 12 workers each**, the million-file scan took **206 ms vs 380 ms**
+(46% less time). Both tools agreed on file counts, folder counts and byte
+totals.
+
+The tests used optimized builds from both Windows release tags. The
+timers exclude startup, CSV writing and on-screen rendering. Cold caches
+and elevated whole-drive scans can give different results.
+
+[Full results, raw timings and reproduction steps](docs/windirstat.md)
+· [CSV exports with the published apps](docs/windirstat.md#from-launch-to-a-finished-csv)
+· [Earlier Diskglint timings](docs/validation.md#timing-the-first-view)
+· [Windows package checks](docs/validation.md#windows-110-release)
 
 ## Build from source
 
